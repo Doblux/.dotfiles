@@ -54,6 +54,9 @@
                                * MAX(0, MIN((y)+(h),(m)->wy+(m)->wh) - MAX((y),(m)->wy)))
 #define ISVISIBLE(C)            ((C->tags & C->mon->tagset[C->mon->seltags]))
 #define MOUSEMASK               (BUTTONMASK|PointerMotionMask)
+#define MFACTSTEP               0.05f
+#define VFACTMIN                0.1f
+#define VFACTSTEP               0.1f
 #define WIDTH(X)                ((X)->w + 2 * (X)->bw)
 #define HEIGHT(X)               ((X)->h + 2 * (X)->bw)
 #define TAGMASK                 ((1 << LENGTH(tags)) - 1)
@@ -88,6 +91,7 @@ typedef struct Client Client;
 struct Client {
 	char name[256];
 	float mina, maxa;
+	float vfact; /* relative height weight in tile() */
 	int x, y, w, h;
 	int oldx, oldy, oldw, oldh;
 	int basew, baseh, incw, inch, maxw, maxh, minw, minh, hintsvalid;
@@ -185,6 +189,7 @@ static Monitor *recttomon(int x, int y, int w, int h);
 static void resize(Client *c, int x, int y, int w, int h, int interact);
 static void resizeclient(Client *c, int x, int y, int w, int h);
 static void resizemouse(const Arg *arg);
+static void resizestep(const Arg *arg);
 static void restack(Monitor *m);
 static void run(void);
 static void runautostart(void);
@@ -288,6 +293,7 @@ static const Action actions[] = {
 	{ "incnmaster",     incnmaster },
 	{ "killclient",     killclient },
 	{ "quit",           quit },
+	{ "resizestep",     resizestep },
 	{ "setlayout",      setlayout },
 	{ "setmfact",       setmfact },
 	{ "spawn",          spawn },
@@ -584,7 +590,7 @@ parsekey(const TomlDoc *doc, int idx, Key *k, const char *path)
 		k->arg.f = v->type == TOML_FLOAT ? (float)v->d : (float)v->i;
 	} else if (k->func == focusstack || k->func == incnmaster
 	        || k->func == focusmon || k->func == tagmon
-	        || k->func == quit) {
+	        || k->func == resizestep || k->func == quit) {
 		if (!(v = toml_table_get(doc, "keys", idx, "arg_i"))
 		|| v->type != TOML_INT) {
 			fprintf(stderr, "dwm: %s: keys[%d]: action needs an integer 'arg_i'\n",
@@ -1676,6 +1682,12 @@ nexttiled(Client *c)
 	return c;
 }
 
+static float
+vweight(const Client *c)
+{
+	return c->vfact > 0.0f ? c->vfact : 1.0f;
+}
+
 void
 pop(Client *c)
 {
@@ -1815,6 +1827,89 @@ resizemouse(const Arg *arg)
 		selmon = m;
 		focus(NULL);
 	}
+}
+
+void
+resizestep(const Arg *arg)
+{
+	Client *c, *p, *partner = NULL, *prev = NULL;
+	Monitor *m;
+	float a, b, d;
+	int first, grow, i, last, n, nmaster;
+
+	if (!(c = selmon->sel) || c->isfullscreen || c->isfloating)
+		return;
+	m = c->mon;
+	if (m->lt[m->sellt]->arrange != tile) /* tiling only */
+		return;
+
+	for (n = 0, p = nexttiled(m->clients); p; p = nexttiled(p->next), n++);
+	nmaster = MIN(n, m->nmaster);
+
+	if (arg->i == -1 || arg->i == 1) {
+		/* horizontal: master/stack split, both sides must exist */
+		if (nmaster == 0 || n <= nmaster)
+			return;
+		m->mfact += arg->i == 1 ? MFACTSTEP : -MFACTSTEP;
+		if (m->mfact < 0.05f)
+			m->mfact = 0.05f;
+		else if (m->mfact > 0.95f)
+			m->mfact = 0.95f;
+		arrange(m);
+		return;
+	}
+
+	if (arg->i != -2 && arg->i != 2)
+		return;
+
+	/* locate the focused window and its predecessor in its column */
+	for (i = 0, p = nexttiled(m->clients); p && p != c; p = nexttiled(p->next), i++)
+		prev = p;
+	if (!p)
+		return;
+	if (i < nmaster) {
+		first = 0;
+		last = nmaster - 1;
+	} else {
+		first = nmaster;
+		last = n - 1;
+	}
+	if (first == last)
+		return;
+
+	/*
+	 * Up/Down move the nearest horizontal boundary in that direction.
+	 * At the column edge, use the boundary on the other side so the
+	 * arrow still has an effect with two or more windows.
+	 */
+	if (arg->i == -2) {
+		if (i > first) { /* grow focused, shrink the window above */
+			partner = prev;
+			grow = 1;
+		} else {         /* top: shrink focused, grow the window below */
+			partner = nexttiled(c->next);
+			grow = 0;
+		}
+	} else {
+		if (i < last) {  /* grow focused, shrink the window below */
+			partner = nexttiled(c->next);
+			grow = 1;
+		} else {         /* bottom: shrink focused, grow the window above */
+			partner = prev;
+			grow = 0;
+		}
+	}
+	if (!partner)
+		return;
+
+	a = vweight(c);
+	b = vweight(partner);
+	d = MIN(VFACTSTEP, (grow ? b : a) - VFACTMIN);
+	if (d <= 0.0f)
+		return;
+	c->vfact = a + (grow ? d : -d);
+	partner->vfact = b - (grow ? d : -d);
+	arrange(m);
 }
 
 void
@@ -2225,29 +2320,49 @@ tagmon(const Arg *arg)
 void
 tile(Monitor *m)
 {
-	int i, n, h, mw, my, ty;
+	int h, i, mw, my, n, nmaster, ty;
+	float mrem, srem;
 	Client *c;
 
 	for (n = 0, c = nexttiled(m->clients); c; c = nexttiled(c->next), n++);
 	if (n == 0)
 		return;
 
+	nmaster = MIN(n, m->nmaster);
 	if (n > m->nmaster)
 		mw = m->nmaster ? m->ww * m->mfact : 0;
 	else
 		mw = m->ww;
-	for (i = my = ty = 0, c = nexttiled(m->clients); c; c = nexttiled(c->next), i++)
-		if (i < m->nmaster) {
-			h = (m->wh - my) / (MIN(n, m->nmaster) - i);
+
+	/* normalize weights per column */
+	mrem = srem = 0.0f;
+	for (i = 0, c = nexttiled(m->clients); c; c = nexttiled(c->next), i++)
+		if (i < nmaster)
+			mrem += vweight(c);
+		else
+			srem += vweight(c);
+
+	for (i = my = ty = 0, c = nexttiled(m->clients); c; c = nexttiled(c->next), i++) {
+		float w = vweight(c);
+
+		if (i < nmaster) {
+			if (i == nmaster - 1)
+				h = m->wh - my;
+			else
+				h = (int)((m->wh - my) * w / mrem);
+			mrem -= w;
 			resize(c, m->wx, m->wy + my, mw - (2*c->bw), h - (2*c->bw), 0);
-			if (my + HEIGHT(c) < m->wh)
-				my += HEIGHT(c);
+			my += HEIGHT(c);
 		} else {
-			h = (m->wh - ty) / (n - i);
+			if (i == n - 1)
+				h = m->wh - ty;
+			else
+				h = (int)((m->wh - ty) * w / srem);
+			srem -= w;
 			resize(c, m->wx + mw, m->wy + ty, m->ww - mw - (2*c->bw), h - (2*c->bw), 0);
-			if (ty + HEIGHT(c) < m->wh)
-				ty += HEIGHT(c);
+			ty += HEIGHT(c);
 		}
+	}
 }
 
 void
