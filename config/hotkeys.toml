@@ -1,17 +1,18 @@
 # dwm key bindings — one binding per line.
 #
 # Loaded at startup by loadhotkeys(). If this file is missing, empty or has
-# no valid entries, dwm falls back to the minimal bindings in dwm/config.h.
+# no valid entries, dwm falls back to the minimal bindings in config.h.
 #
 # Fields read by dwm.c:
 #   mods    modifiers: "Mod4" (Super), "Shift", "Control", "Mod1".."Mod5"
 #   key     X11 keysym: Return, space, Tab, comma, period, a-z, 0-9, ...
-#   action  spawn, view, tag, toggleview, toggletag, focusstack, incnmaster,
-#           setmfact, setlayout, resizestep, zoom, killclient, togglefloating,
-#           focusmon, tagmon, quit
+#   action  spawn, view, tag, toggleview, toggletag, focusdir, focusstack,
+#           incnmaster, setmfact, setlayout, resizestep, zoom, killclient,
+#           togglefloating, focusmon, tagmon, quit
 #   command command line for spawn (split on spaces/tabs, no shell quoting)
 #   tag     1-based tag number, or -1 for all tags
-#   arg_i   integer argument (focusstack, incnmaster, focusmon, tagmon, quit,
+#   arg_i   integer argument (focusdir: -1 left, 1 right, -2 up, 2 down;
+#           focusstack, incnmaster, focusmon, tagmon, quit,
 #           resizestep: -1 master narrower, 1 master wider,
 #                       -2 move divider up, 2 move divider down)
 #   arg_f   float argument (setmfact)
@@ -26,8 +27,10 @@ keys = [
   { mods = ["Mod4"], key = "d", action = "spawn", command = "rofi -show drun" }, # launcher
 
   # focus and master area
-  { mods = ["Mod4"], key = "j", action = "focusstack", arg_i = 1 }, # next window
-  { mods = ["Mod4"], key = "k", action = "focusstack", arg_i = -1 }, # previous window
+  { mods = ["Mod4"], key = "Left", action = "focusdir", arg_i = -1 }, # focus left
+  { mods = ["Mod4"], key = "Right", action = "focusdir", arg_i = 1 }, # focus right
+  { mods = ["Mod4"], key = "Up", action = "focusdir", arg_i = -2 }, # focus up
+  { mods = ["Mod4"], key = "Down", action = "focusdir", arg_i = 2 }, # focus down
   { mods = ["Mod4"], key = "i", action = "incnmaster", arg_i = 1 }, # add master
   { mods = ["Mod4"], key = "space", action = "incnmaster", arg_i = -1 }, # remove master
   { mods = ["Mod4"], key = "h", action = "setmfact", arg_f = -0.05 }, # shrink master

@@ -162,6 +162,7 @@ static void detachstack(Client *c);
 static Monitor *dirtomon(int dir);
 static void enternotify(XEvent *e);
 static void focus(Client *c);
+static void focusdir(const Arg *arg);
 static void focusin(XEvent *e);
 static void focusmon(const Arg *arg);
 static void focusstack(const Arg *arg);
@@ -288,6 +289,7 @@ typedef struct {
 } Action;
 
 static const Action actions[] = {
+	{ "focusdir",       focusdir },
 	{ "focusmon",       focusmon },
 	{ "focusstack",     focusstack },
 	{ "incnmaster",     incnmaster },
@@ -588,9 +590,10 @@ parsekey(const TomlDoc *doc, int idx, Key *k, const char *path)
 			return 0;
 		}
 		k->arg.f = v->type == TOML_FLOAT ? (float)v->d : (float)v->i;
-	} else if (k->func == focusstack || k->func == incnmaster
-	        || k->func == focusmon || k->func == tagmon
-	        || k->func == resizestep || k->func == quit) {
+	} else if (k->func == focusdir || k->func == focusstack
+	        || k->func == incnmaster || k->func == focusmon
+	        || k->func == tagmon || k->func == resizestep
+	        || k->func == quit) {
 		if (!(v = toml_table_get(doc, "keys", idx, "arg_i"))
 		|| v->type != TOML_INT) {
 			fprintf(stderr, "dwm: %s: keys[%d]: action needs an integer 'arg_i'\n",
@@ -1287,6 +1290,50 @@ focus(Client *c)
 	selmon->sel = c;
 }
 
+void
+focusdir(const Arg *arg)
+{
+	Client *c, *p, *target = NULL;
+	int best = INT_MAX, cbottom, cleft, cright, ctop, cx, cy, dist, dx, dy;
+
+	if (!(c = selmon->sel)
+	|| (arg->i != -1 && arg->i != 1 && arg->i != -2 && arg->i != 2))
+		return;
+
+	cx = c->x + WIDTH(c) / 2;
+	cy = c->y + HEIGHT(c) / 2;
+	cleft = c->x;
+	cright = c->x + WIDTH(c);
+	ctop = c->y;
+	cbottom = c->y + HEIGHT(c);
+
+	for (p = nexttiled(selmon->clients); p; p = nexttiled(p->next)) {
+		if (p == c)
+			continue;
+		switch (arg->i) { /* require a window on that side, no wrap */
+		case -1: if (p->x + WIDTH(p) > cleft) continue; break;
+		case  1: if (p->x < cright) continue; break;
+		case -2: if (p->y + HEIGHT(p) > ctop) continue; break;
+		case  2: if (p->y < cbottom) continue; break;
+		}
+		dx = p->x + WIDTH(p) / 2 - cx;
+		dy = p->y + HEIGHT(p) / 2 - cy;
+		/* primary-axis distance first, perpendicular offset second */
+		if (arg->i == -1 || arg->i == 1)
+			dist = abs(dx) + 2 * abs(dy);
+		else
+			dist = abs(dy) + 2 * abs(dx);
+		if (dist < best) {
+			best = dist;
+			target = p;
+		}
+	}
+	if (target) {
+		focus(target);
+		restack(selmon);
+	}
+}
+
 /* there are some broken focus acquiring clients needing extra handling */
 void
 focusin(XEvent *e)
@@ -1975,7 +2022,7 @@ runautostart(void)
 	if (!home)
 		return;
 	/* reject a truncated path */
-	len = snprintf(path, sizeof(path), "%s/Documentos/GitHub/.dotfiles/dwm/scripts/autostart.sh", home);
+	len = snprintf(path, sizeof(path), "%s/Documentos/GitHub/.dotfiles/scripts/autostart.sh", home);
 	if (len < 0 || (size_t)len >= sizeof(path))
 		return;
 	if (access(path, X_OK) != 0) /* missing or not executable */

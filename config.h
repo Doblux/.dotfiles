@@ -56,7 +56,7 @@ static const char *dmenucmd[] = { "rofi", "-show", "drun", NULL };
 static const char *termcmd[]  = { "kitty", NULL };
 
 /*
- * Minimal fallback, used only when dwm/config/hotkeys.toml is missing, empty
+ * Minimal fallback, used only when config/hotkeys.toml is missing, empty
  * or has no valid entries. The full keymap lives in that TOML file.
  */
 static const Key defaultkeys[] = {

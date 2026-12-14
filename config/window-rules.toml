@@ -2,7 +2,7 @@
 #
 # Loaded at startup by loadrules() and applied in applyrules(). If this file
 # is missing, empty or has no valid entries, dwm falls back to defaultrules[]
-# in dwm/config.h.
+# in config.h.
 #
 # Fields read by dwm.c:
 #   class / instance / title  substring match against WM_CLASS / WM_NAME

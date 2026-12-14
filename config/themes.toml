@@ -2,7 +2,7 @@
 #
 # Loaded at startup by loadtheme(). This build has no bar or Xft text, so the
 # colors are window borders only. If this file is missing, empty or invalid,
-# the built-in values in dwm/config.h apply.
+# the built-in values in config.h apply.
 
 [theme]
 borderpx = 1
