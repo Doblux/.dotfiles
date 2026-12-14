@@ -45,7 +45,7 @@ static const Layout layouts[] = {
 static const char *layoutnames[] = { "tile", "floating", "monocle" };
 
 /* TOML configuration directory, relative to $HOME */
-static const char configdir[] = "/Documentos/GitHub/.dotfiles/dwm/config";
+static const char configdir[] = "/Documentos/GitHub/.dotfiles/config";
 
 /* key definitions */
 #define MODKEY Mod4Mask
