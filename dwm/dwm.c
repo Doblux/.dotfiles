@@ -21,6 +21,8 @@
  * To understand everything else, start reading main().
  */
 #include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
 #include <locale.h>
 #include <signal.h>
 #include <stdarg.h>
@@ -28,6 +30,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <sys/select.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <X11/cursorfont.h>
@@ -182,6 +185,7 @@ static void resizeclient(Client *c, int x, int y, int w, int h);
 static void resizemouse(const Arg *arg);
 static void restack(Monitor *m);
 static void run(void);
+static void runautostart(void);
 static void scan(void);
 static int sendevent(Client *c, Atom proto);
 static void sendmon(Client *c, Monitor *m);
@@ -193,6 +197,8 @@ static void setmfact(const Arg *arg);
 static void setup(void);
 static void seturgent(Client *c, int urg);
 static void showhide(Client *c);
+static void sighup(int unused);
+static void sigterm(int unused);
 static void spawn(const Arg *arg);
 static void tag(const Arg *arg);
 static void tagmon(const Arg *arg);
@@ -241,7 +247,10 @@ static void (*handler[LASTEvent]) (XEvent *) = {
 	[UnmapNotify] = unmapnotify
 };
 static Atom wmatom[WMLast], netatom[NetLast];
-static int running = 1;
+static int sigpipe[2] = { -1, -1 };
+static volatile sig_atomic_t sigwrite = -1;
+static volatile sig_atomic_t restart = 0;
+static volatile sig_atomic_t running = 1;
 static Cur *cursor[CurLast];
 static Clr **scheme;
 static Display *dpy;
@@ -1132,7 +1141,7 @@ propertynotify(XEvent *e)
 void
 quit(const Arg *arg)
 {
-	(void)arg;
+	restart = arg->i != 0;
 	running = 0;
 }
 
@@ -1255,11 +1264,54 @@ void
 run(void)
 {
 	XEvent ev;
+	fd_set fds;
+	char buf[16];
+	int xfd = ConnectionNumber(dpy);
+	int maxfd = xfd > sigpipe[0] ? xfd : sigpipe[0];
+
 	/* main event loop */
 	XSync(dpy, False);
-	while (running && !XNextEvent(dpy, &ev))
-		if (handler[ev.type])
-			handler[ev.type](&ev); /* call handler */
+	while (running) {
+		if (!XPending(dpy)) {
+			FD_ZERO(&fds);
+			FD_SET(xfd, &fds);
+			FD_SET(sigpipe[0], &fds);
+			if (select(maxfd + 1, &fds, NULL, NULL, NULL) < 0) {
+				if (errno == EINTR)
+					continue; /* re-check running/restart after a signal */
+				die("dwm: select failed:");
+			}
+			if (FD_ISSET(sigpipe[0], &fds))
+				while (read(sigpipe[0], buf, sizeof(buf)) > 0);
+		}
+		while (running && XPending(dpy)) {
+			XNextEvent(dpy, &ev);
+			if (handler[ev.type])
+				handler[ev.type](&ev); /* call handler */
+		}
+	}
+}
+
+void
+runautostart(void)
+{
+	char path[PATH_MAX];
+	const char *home = getenv("HOME");
+	int len;
+
+	if (!home)
+		return;
+	/* reject a truncated path */
+	len = snprintf(path, sizeof(path), "%s/Documentos/GitHub/.dotfiles/dwm/scripts/autostart.sh", home);
+	if (len < 0 || (size_t)len >= sizeof(path))
+		return;
+	if (access(path, X_OK) != 0) /* missing or not executable */
+		return;
+	if (fork() == 0) { /* child: detach and run the hook */
+		setsid();
+		execl("/bin/sh", "sh", "-c", path, (char *)NULL);
+		_exit(1);
+	}
 }
 
 void
@@ -1422,6 +1474,18 @@ setup(void)
 	/* clean up any zombies (inherited from .xinitrc etc) immediately */
 	while (waitpid(-1, NULL, WNOHANG) > 0);
 
+	/* SIGHUP restarts, SIGTERM quits cleanly */
+	if (pipe(sigpipe) == -1)
+		die("dwm: pipe failed:");
+	if (fcntl(sigpipe[0], F_SETFD, FD_CLOEXEC) == -1
+	|| fcntl(sigpipe[1], F_SETFD, FD_CLOEXEC) == -1
+	|| fcntl(sigpipe[0], F_SETFL, O_NONBLOCK) == -1
+	|| fcntl(sigpipe[1], F_SETFL, O_NONBLOCK) == -1)
+		die("dwm: fcntl failed:");
+	sigwrite = sigpipe[1];
+	signal(SIGHUP, sighup);
+	signal(SIGTERM, sigterm);
+
 	/* init screen */
 	screen = DefaultScreen(dpy);
 	sw = DisplayWidth(dpy, screen);
@@ -1503,6 +1567,32 @@ showhide(Client *c)
 		/* hide clients bottom up */
 		showhide(c->snext);
 		XMoveWindow(dpy, c->win, WIDTH(c) * -2, c->y);
+	}
+}
+
+void
+sighup(int unused)
+{
+	char c = 0;
+
+	(void)unused;
+	restart = 1;
+	running = 0;
+	if (write(sigwrite, &c, 1) < 0) {
+		/* pipe full: run() still sees running == 0 */
+	}
+}
+
+void
+sigterm(int unused)
+{
+	char c = 0;
+
+	(void)unused;
+	restart = 0;
+	running = 0;
+	if (write(sigwrite, &c, 1) < 0) {
+		/* pipe full: run() still sees running == 0 */
 	}
 }
 
@@ -1980,12 +2070,18 @@ main(int argc, char *argv[])
 		die("dwm: cannot open display");
 	checkotherwm();
 	setup();
+	runautostart();
 #ifdef __OpenBSD__
 	if (pledge("stdio rpath proc exec", NULL) == -1)
 		die("pledge");
 #endif /* __OpenBSD__ */
 	scan();
 	run();
+	if (restart) {
+		XCloseDisplay(dpy);
+		execvp(argv[0], argv);
+		die("dwm: execvp '%s' failed:", argv[0]);
+	}
 	cleanup();
 	XCloseDisplay(dpy);
 	return EXIT_SUCCESS;
