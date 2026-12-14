@@ -1,0 +1,18 @@
+# dwm window rules — one rule per line.
+#
+# Loaded at startup by loadrules() and applied in applyrules(). If this file
+# is missing, empty or has no valid entries, dwm falls back to defaultrules[]
+# in dwm/config.h.
+#
+# Fields read by dwm.c:
+#   class / instance / title  substring match against WM_CLASS / WM_NAME
+#   tags                      tag numbers (1-based) as strings
+#   floating                  1 = floating, 0 = tiled
+#   monitor                   monitor index, -1 = current monitor
+#
+# Syntax: rules = [ { ... }, ... ] with one inline table per line.
+
+rules = [
+  { class = "Gimp", floating = 1 }, # Gimp: floating
+  { class = "firefox", tags = ["9"] }, # Firefox: tag 9
+]

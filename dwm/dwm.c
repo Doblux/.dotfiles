@@ -44,6 +44,7 @@
 #endif /* XINERAMA */
 
 #include "drw.h"
+#include "tomlparser.h"
 #include "util.h"
 
 /* macros */
@@ -103,7 +104,7 @@ typedef struct {
 	unsigned int mod;
 	KeySym keysym;
 	void (*func)(const Arg *);
-	const Arg arg;
+	Arg arg;
 } Key;
 
 typedef struct {
@@ -169,6 +170,7 @@ static void grabkeys(void);
 static void incnmaster(const Arg *arg);
 static void keypress(XEvent *e);
 static void killclient(const Arg *arg);
+static void loadconfig(void);
 static void manage(Window w, XWindowAttributes *wa);
 static void mappingnotify(XEvent *e);
 static void maprequest(XEvent *e);
@@ -264,12 +266,588 @@ static Window root, wmcheckwin;
 /* compile-time check if all tags fit into an unsigned int bit array. */
 struct NumTags { char limitexceeded[LENGTH(tags) > 31 ? -1 : 1]; };
 
+/* runtime configuration, replaced by TOML values when available */
+static Key *keys = (Key *)defaultkeys;
+static size_t nkeys = LENGTH(defaultkeys);
+static Rule *rules = (Rule *)defaultrules;
+static size_t nrules = LENGTH(defaultrules);
+
+/* compile-time check that layoutnames[] matches layouts[] */
+struct NumLayouts { char mismatch[LENGTH(layoutnames) == LENGTH(layouts) ? 1 : -1]; };
+
+/* TOML configuration loading */
+
+typedef struct {
+	const char *name;
+	void (*func)(const Arg *);
+} Action;
+
+static const Action actions[] = {
+	{ "focusmon",       focusmon },
+	{ "focusstack",     focusstack },
+	{ "incnmaster",     incnmaster },
+	{ "killclient",     killclient },
+	{ "quit",           quit },
+	{ "setlayout",      setlayout },
+	{ "setmfact",       setmfact },
+	{ "spawn",          spawn },
+	{ "tag",            tag },
+	{ "tagmon",         tagmon },
+	{ "togglefloating", togglefloating },
+	{ "toggletag",      toggletag },
+	{ "toggleview",     toggleview },
+	{ "view",           view },
+	{ "zoom",           zoom },
+};
+
+static int
+configpath(char *buf, size_t size, const char *name)
+{
+	const char *home = getenv("HOME");
+	int n;
+
+	if (!home)
+		return 0;
+	n = snprintf(buf, size, "%s%s/%s", home, configdir, name);
+	return n > 0 && (size_t)n < size;
+}
+
+static char *
+estrdup(const char *s)
+{
+	char *p;
+
+	if (!(p = strdup(s)))
+		die("strdup:");
+	return p;
+}
+
+static int
+parsemod(const char *name, unsigned int *mod)
+{
+	if (!strcmp(name, "Shift"))
+		*mod = ShiftMask;
+	else if (!strcmp(name, "Control"))
+		*mod = ControlMask;
+	else if (!strcmp(name, "Mod1"))
+		*mod = Mod1Mask;
+	else if (!strcmp(name, "Mod2"))
+		*mod = Mod2Mask;
+	else if (!strcmp(name, "Mod3"))
+		*mod = Mod3Mask;
+	else if (!strcmp(name, "Mod4"))
+		*mod = Mod4Mask;
+	else if (!strcmp(name, "Mod5"))
+		*mod = Mod5Mask;
+	else
+		return 0;
+	return 1;
+}
+
+/* shortcut: commands split on whitespace only, no quoting; upgrade if a
+ * command needs an argument containing spaces. */
+#define MAXCMD 16
+static const char **
+splitcmd(const char *s)
+{
+	char *copy, *tok;
+	const char **argv;
+	int n = 0;
+
+	copy = estrdup(s);
+	argv = ecalloc(MAXCMD + 1, sizeof(char *));
+	for (tok = strtok(copy, " \t"); tok; tok = strtok(NULL, " \t")) {
+		if (n == MAXCMD) {
+			fprintf(stderr, "dwm: command has too many words: '%s'\n", s);
+			while (n > 0)
+				free((char *)argv[--n]);
+			free(copy);
+			free(argv);
+			return NULL;
+		}
+		argv[n++] = estrdup(tok);
+	}
+	free(copy);
+	if (n == 0) {
+		fprintf(stderr, "dwm: empty command\n");
+		free(argv);
+		return NULL;
+	}
+	return argv;
+}
+
+static void
+warnunknown(const TomlDoc *doc, const char *section, int idx,
+            const char *const fields[], size_t nfields, const char *path)
+{
+	int i;
+	size_t j;
+
+	for (i = 0; i < doc->n; i++) {
+		const TomlEntry *e = &doc->entries[i];
+
+		if (e->table_idx != idx || strcmp(e->section, section))
+			continue;
+		for (j = 0; j < nfields; j++)
+			if (!strcmp(e->key, fields[j]))
+				break;
+		if (j == nfields) {
+			if (idx < 0)
+				fprintf(stderr, "dwm: %s: %s.%s: unknown key, ignoring\n",
+				        path, section, e->key);
+			else
+				fprintf(stderr, "dwm: %s: %s[%d].%s: unknown key, ignoring\n",
+				        path, section, idx, e->key);
+		}
+	}
+}
+
+static void
+warnunknownsections(const TomlDoc *doc, const char *const sections[],
+                    size_t nsections, const char *path)
+{
+	int i, j;
+	size_t k;
+
+	for (i = 0; i < doc->n; i++) {
+		for (k = 0; k < nsections; k++)
+			if (!strcmp(doc->entries[i].section, sections[k]))
+				break;
+		if (k < nsections)
+			continue;
+		for (j = 0; j < i; j++)
+			if (!strcmp(doc->entries[j].section, doc->entries[i].section))
+				break;
+		if (j == i)
+			fprintf(stderr, "dwm: %s: unknown section '%s', ignoring\n",
+			        path, doc->entries[i].section);
+	}
+}
+
+static char *
+rulestr(const TomlDoc *doc, int idx, const char *key, const char *path)
+{
+	const TomlValue *v = toml_table_get(doc, "rules", idx, key);
+
+	if (!v)
+		return NULL;
+	if (v->type != TOML_STRING) {
+		fprintf(stderr, "dwm: %s: rules[%d].%s: expected a string\n",
+		        path, idx, key);
+		return NULL;
+	}
+	if (v->s[0] == '\0') {
+		fprintf(stderr, "dwm: %s: rules[%d].%s: empty string, ignoring\n",
+		        path, idx, key);
+		return NULL;
+	}
+	return estrdup(v->s);
+}
+
+static void
+freerule(Rule *r)
+{
+	free((char *)r->class);
+	free((char *)r->instance);
+	free((char *)r->title);
+	memset(r, 0, sizeof(*r));
+}
+
+static int
+parsetag(const TomlValue *v, unsigned int *ui, const char *path, int idx)
+{
+	if (v->type != TOML_INT) {
+		fprintf(stderr, "dwm: %s: keys[%d]: 'tag' must be an integer\n",
+		        path, idx);
+		return 0;
+	}
+	if (v->i == -1)
+		*ui = ~0u;
+	else if (v->i == 0)
+		*ui = 0;
+	else if (v->i >= 1 && v->i <= (long)LENGTH(tags))
+		*ui = 1u << (v->i - 1);
+	else {
+		fprintf(stderr, "dwm: %s: keys[%d]: tag must be -1 or 1..%zu\n",
+		        path, idx, LENGTH(tags));
+		return 0;
+	}
+	return 1;
+}
+
+static int
+parsekey(const TomlDoc *doc, int idx, Key *k, const char *path)
+{
+	const TomlValue *v, *mods;
+	const char *action;
+	unsigned int mod = 0, m;
+	KeySym sym;
+	size_t i;
+
+	memset(k, 0, sizeof(*k));
+
+	if (!(v = toml_table_get(doc, "keys", idx, "key"))
+	|| v->type != TOML_STRING) {
+		fprintf(stderr, "dwm: %s: keys[%d]: missing or invalid 'key'\n", path, idx);
+		return 0;
+	}
+	if ((sym = XStringToKeysym(v->s)) == NoSymbol) {
+		fprintf(stderr, "dwm: %s: keys[%d]: unknown key '%s'\n", path, idx, v->s);
+		return 0;
+	}
+
+	if (!(mods = toml_table_get(doc, "keys", idx, "mods"))
+	|| mods->type != TOML_ARRAY || mods->a.len == 0) {
+		fprintf(stderr, "dwm: %s: keys[%d]: missing or invalid 'mods' array\n",
+		        path, idx);
+		return 0;
+	}
+	for (i = 0; i < (size_t)mods->a.len; i++) {
+		if (!parsemod(mods->a.items[i], &m)) {
+			fprintf(stderr, "dwm: %s: keys[%d]: unknown modifier '%s'\n",
+			        path, idx, mods->a.items[i]);
+			return 0;
+		}
+		mod |= m;
+	}
+
+	if (!(v = toml_table_get(doc, "keys", idx, "action"))
+	|| v->type != TOML_STRING) {
+		fprintf(stderr, "dwm: %s: keys[%d]: missing or invalid 'action'\n",
+		        path, idx);
+		return 0;
+	}
+	action = v->s;
+	for (i = 0; i < LENGTH(actions); i++)
+		if (!strcmp(action, actions[i].name))
+			break;
+	if (i == LENGTH(actions)) {
+		fprintf(stderr, "dwm: %s: keys[%d]: unknown action '%s'\n",
+		        path, idx, action);
+		return 0;
+	}
+
+	k->mod = mod;
+	k->keysym = sym;
+	k->func = actions[i].func;
+
+	if (k->func == spawn) {
+		if (!(v = toml_table_get(doc, "keys", idx, "command"))
+		|| v->type != TOML_STRING) {
+			fprintf(stderr, "dwm: %s: keys[%d]: spawn needs a 'command' string\n",
+			        path, idx);
+			return 0;
+		}
+		if (!(k->arg.v = splitcmd(v->s)))
+			return 0;
+	} else if (k->func == setlayout) {
+		if (!(v = toml_table_get(doc, "keys", idx, "layout"))
+		|| v->type != TOML_STRING) {
+			fprintf(stderr, "dwm: %s: keys[%d]: setlayout needs a 'layout' string\n",
+			        path, idx);
+			return 0;
+		}
+		for (i = 0; i < LENGTH(layoutnames); i++)
+			if (!strcmp(v->s, layoutnames[i]))
+				break;
+		if (i == LENGTH(layoutnames)) {
+			fprintf(stderr, "dwm: %s: keys[%d]: unknown layout '%s'\n",
+			        path, idx, v->s);
+			return 0;
+		}
+		k->arg.v = &layouts[i];
+	} else if (k->func == view) {
+		if ((v = toml_table_get(doc, "keys", idx, "tag"))
+		&& !parsetag(v, &k->arg.ui, path, idx))
+			return 0;
+	} else if (k->func == toggleview || k->func == tag
+	        || k->func == toggletag) {
+		if (!(v = toml_table_get(doc, "keys", idx, "tag"))) {
+			fprintf(stderr, "dwm: %s: keys[%d]: action needs a 'tag' integer\n",
+			        path, idx);
+			return 0;
+		}
+		if (!parsetag(v, &k->arg.ui, path, idx))
+			return 0;
+		if (k->arg.ui == 0) {
+			fprintf(stderr, "dwm: %s: keys[%d]: tag must be -1 or 1..%zu\n",
+			        path, idx, LENGTH(tags));
+			return 0;
+		}
+	} else if (k->func == setmfact) {
+		if (!(v = toml_table_get(doc, "keys", idx, "arg_f"))
+		|| (v->type != TOML_FLOAT && v->type != TOML_INT)) {
+			fprintf(stderr, "dwm: %s: keys[%d]: setmfact needs a numeric 'arg_f'\n",
+			        path, idx);
+			return 0;
+		}
+		k->arg.f = v->type == TOML_FLOAT ? (float)v->d : (float)v->i;
+	} else if (k->func == focusstack || k->func == incnmaster
+	        || k->func == focusmon || k->func == tagmon
+	        || k->func == quit) {
+		if (!(v = toml_table_get(doc, "keys", idx, "arg_i"))
+		|| v->type != TOML_INT) {
+			fprintf(stderr, "dwm: %s: keys[%d]: action needs an integer 'arg_i'\n",
+			        path, idx);
+			return 0;
+		}
+		k->arg.i = (int)v->i;
+	}
+	return 1;
+}
+
+static void
+loadhotkeys(void)
+{
+	static const char *const fields[] = {
+		"mods", "key", "action", "command", "tag", "arg_i", "arg_f", "layout"
+	};
+	static const char *const sections[] = { "keys" };
+	char path[PATH_MAX];
+	TomlDoc *doc;
+	Key *newkeys;
+	int n, i, nvalid = 0;
+
+	if (!configpath(path, sizeof(path), "hotkeys.toml")) {
+		fprintf(stderr, "dwm: cannot build hotkeys.toml path, using built-in keybindings\n");
+		return;
+	}
+	doc = ecalloc(1, sizeof(TomlDoc));
+	if (!toml_parse(path, doc)) {
+		fprintf(stderr, "dwm: %s: cannot open, using built-in keybindings\n", path);
+		free(doc);
+		return;
+	}
+	warnunknownsections(doc, sections, LENGTH(sections), path);
+	if ((n = toml_table_count(doc, "keys")) == 0) {
+		fprintf(stderr, "dwm: %s: no [[keys]] entries, using built-in keybindings\n", path);
+		free(doc);
+		return;
+	}
+	newkeys = ecalloc((size_t)n, sizeof(Key));
+	for (i = 0; i < n; i++) {
+		warnunknown(doc, "keys", i, fields, LENGTH(fields), path);
+		if (parsekey(doc, i, &newkeys[nvalid], path))
+			nvalid++;
+	}
+	if (nvalid == 0) {
+		fprintf(stderr, "dwm: %s: no valid keys, using built-in keybindings\n", path);
+		free(newkeys);
+		free(doc);
+		return;
+	}
+	keys = newkeys;
+	nkeys = (size_t)nvalid;
+	fprintf(stderr, "dwm: %s: loaded %d keybindings\n", path, nvalid);
+	free(doc);
+}
+
+static int
+parserule(const TomlDoc *doc, int idx, Rule *r, const char *path)
+{
+	const TomlValue *v;
+	int i;
+
+	memset(r, 0, sizeof(*r));
+	r->monitor = -1;
+
+	r->class = rulestr(doc, idx, "class", path);
+	r->instance = rulestr(doc, idx, "instance", path);
+	r->title = rulestr(doc, idx, "title", path);
+	if (!r->class && !r->instance && !r->title) {
+		fprintf(stderr, "dwm: %s: rules[%d]: needs class, instance or title\n",
+		        path, idx);
+		goto fail;
+	}
+
+	if ((v = toml_table_get(doc, "rules", idx, "tags"))) {
+		if (v->type != TOML_ARRAY || v->a.len == 0) {
+			fprintf(stderr, "dwm: %s: rules[%d]: 'tags' must be a non-empty array of strings\n",
+			        path, idx);
+			goto fail;
+		}
+		for (i = 0; i < v->a.len; i++) {
+			char *end;
+			long t = strtol(v->a.items[i], &end, 10);
+
+			if (*end || t < 1 || t > (long)LENGTH(tags)) {
+				fprintf(stderr, "dwm: %s: rules[%d]: unknown tag '%s'\n",
+				        path, idx, v->a.items[i]);
+				continue;
+			}
+			r->tags |= 1u << (t - 1);
+		}
+	}
+
+	if ((v = toml_table_get(doc, "rules", idx, "floating"))) {
+		if (v->type != TOML_INT) {
+			fprintf(stderr, "dwm: %s: rules[%d]: 'floating' must be 0 or 1\n",
+			        path, idx);
+			goto fail;
+		}
+		r->isfloating = v->i != 0;
+	}
+
+	if ((v = toml_table_get(doc, "rules", idx, "monitor"))) {
+		if (v->type != TOML_INT) {
+			fprintf(stderr, "dwm: %s: rules[%d]: 'monitor' must be an integer\n",
+			        path, idx);
+			goto fail;
+		}
+		r->monitor = (int)v->i;
+	}
+	return 1;
+fail:
+	freerule(r);
+	return 0;
+}
+
+static void
+loadrules(void)
+{
+	static const char *const fields[] = {
+		"class", "instance", "title", "tags", "floating", "monitor"
+	};
+	static const char *const sections[] = { "rules" };
+	char path[PATH_MAX];
+	TomlDoc *doc;
+	Rule *newrules;
+	int n, i, nvalid = 0;
+
+	if (!configpath(path, sizeof(path), "window-rules.toml")) {
+		fprintf(stderr, "dwm: cannot build window-rules.toml path, using built-in rules\n");
+		return;
+	}
+	doc = ecalloc(1, sizeof(TomlDoc));
+	if (!toml_parse(path, doc)) {
+		fprintf(stderr, "dwm: %s: cannot open, using built-in rules\n", path);
+		free(doc);
+		return;
+	}
+	warnunknownsections(doc, sections, LENGTH(sections), path);
+	if ((n = toml_table_count(doc, "rules")) == 0) {
+		fprintf(stderr, "dwm: %s: no [[rules]] entries, using built-in rules\n", path);
+		free(doc);
+		return;
+	}
+	newrules = ecalloc((size_t)n, sizeof(Rule));
+	for (i = 0; i < n; i++) {
+		warnunknown(doc, "rules", i, fields, LENGTH(fields), path);
+		if (parserule(doc, i, &newrules[nvalid], path))
+			nvalid++;
+	}
+	if (nvalid == 0) {
+		fprintf(stderr, "dwm: %s: no valid rules, using built-in rules\n", path);
+		free(newrules);
+		free(doc);
+		return;
+	}
+	rules = newrules;
+	nrules = (size_t)nvalid;
+	fprintf(stderr, "dwm: %s: loaded %d window rules\n", path, nvalid);
+	free(doc);
+}
+
+static int
+validcolor(const char *name)
+{
+	XColor sdef, edef;
+
+	return XAllocNamedColor(dpy, DefaultColormap(dpy, screen), name, &sdef, &edef);
+}
+
+static void
+loadtheme(void)
+{
+	static const char *const themekeys[] = { "borderpx", "snap" };
+	static const char *const colorkeys[] = { "norm", "sel" };
+	static const char *const sections[] = { "theme", "colors" };
+	static char normcolor[TOML_MAX_STR], selcolor[TOML_MAX_STR];
+	char path[PATH_MAX];
+	TomlDoc *doc;
+	const TomlValue *v;
+	int applied = 0;
+
+	if (!configpath(path, sizeof(path), "themes.toml")) {
+		fprintf(stderr, "dwm: cannot build themes.toml path, using built-in theme\n");
+		return;
+	}
+	doc = ecalloc(1, sizeof(TomlDoc));
+	if (!toml_parse(path, doc)) {
+		fprintf(stderr, "dwm: %s: cannot open, using built-in theme\n", path);
+		free(doc);
+		return;
+	}
+	if (doc->n == 0) {
+		fprintf(stderr, "dwm: %s: empty, using built-in theme\n", path);
+		free(doc);
+		return;
+	}
+	warnunknownsections(doc, sections, LENGTH(sections), path);
+	warnunknown(doc, "theme", -1, themekeys, LENGTH(themekeys), path);
+	warnunknown(doc, "colors", -1, colorkeys, LENGTH(colorkeys), path);
+
+	if ((v = toml_get(doc, "theme", "borderpx"))) {
+		if (v->type == TOML_INT && v->i >= 0 && v->i <= 64) {
+			borderpx = (unsigned int)v->i;
+			applied++;
+		} else {
+			fprintf(stderr, "dwm: %s: theme.borderpx: invalid value, keeping %u\n",
+			        path, borderpx);
+		}
+	}
+	if ((v = toml_get(doc, "theme", "snap"))) {
+		if (v->type == TOML_INT && v->i >= 0 && v->i <= 1000) {
+			snap = (unsigned int)v->i;
+			applied++;
+		} else {
+			fprintf(stderr, "dwm: %s: theme.snap: invalid value, keeping %u\n",
+			        path, snap);
+		}
+	}
+	if ((v = toml_get(doc, "colors", "norm"))) {
+		if (v->type == TOML_STRING && validcolor(v->s)) {
+			snprintf(normcolor, sizeof(normcolor), "%s", v->s);
+			colors[SchemeNorm][0] = normcolor;
+			applied++;
+		} else {
+			fprintf(stderr, "dwm: %s: colors.norm: invalid color, keeping default\n", path);
+		}
+	}
+	if ((v = toml_get(doc, "colors", "sel"))) {
+		if (v->type == TOML_STRING && validcolor(v->s)) {
+			snprintf(selcolor, sizeof(selcolor), "%s", v->s);
+			colors[SchemeSel][0] = selcolor;
+			applied++;
+		} else {
+			fprintf(stderr, "dwm: %s: colors.sel: invalid color, keeping default\n", path);
+		}
+	}
+	if (applied == 0)
+		fprintf(stderr, "dwm: %s: no valid theme entries, using built-in theme\n", path);
+	else
+		fprintf(stderr, "dwm: %s: loaded theme\n", path);
+	free(doc);
+}
+
+static void
+loadconfig(void)
+{
+	if (!getenv("HOME")) {
+		fprintf(stderr, "dwm: HOME is not set, using built-in configuration\n");
+		return;
+	}
+	loadhotkeys();
+	loadrules();
+	loadtheme();
+}
+
 /* function implementations */
 void
 applyrules(Client *c)
 {
 	const char *class, *instance;
-	unsigned int i;
+	size_t i;
 	const Rule *r;
 	Monitor *m;
 	XClassHint ch = { NULL, NULL };
@@ -281,7 +859,7 @@ applyrules(Client *c)
 	class    = ch.res_class ? ch.res_class : broken;
 	instance = ch.res_name  ? ch.res_name  : broken;
 
-	for (i = 0; i < LENGTH(rules); i++) {
+	for (i = 0; i < nrules; i++) {
 		r = &rules[i];
 		if ((!r->title || strstr(c->name, r->title))
 		&& (!r->class || strstr(class, r->class))
@@ -847,7 +1425,7 @@ grabkeys(void)
 {
 	updatenumlockmask();
 	{
-		unsigned int i, j;
+		size_t i, j;
 		int start, end, skip, k;
 		unsigned int modifiers[] = { 0, LockMask, numlockmask, numlockmask|LockMask };
 		KeySym *syms;
@@ -858,7 +1436,7 @@ grabkeys(void)
 		if (!syms)
 			return;
 		for (k = start; k <= end; k++)
-			for (i = 0; i < LENGTH(keys); i++)
+			for (i = 0; i < nkeys; i++)
 				/* skip modifier codes, we do that ourselves */
 				if (keys[i].keysym == syms[(k - start) * skip])
 					for (j = 0; j < LENGTH(modifiers); j++)
@@ -892,13 +1470,13 @@ isuniquegeom(XineramaScreenInfo *unique, size_t n, XineramaScreenInfo *info)
 void
 keypress(XEvent *e)
 {
-	unsigned int i;
+	size_t i;
 	KeySym keysym;
 	XKeyEvent *ev;
 
 	ev = &e->xkey;
 	keysym = XKeycodeToKeysym(dpy, (KeyCode)ev->keycode, 0);
-	for (i = 0; i < LENGTH(keys); i++)
+	for (i = 0; i < nkeys; i++)
 		if (keysym == keys[i].keysym
 		&& CLEANMASK(keys[i].mod) == CLEANMASK(ev->state)
 		&& keys[i].func)
@@ -1512,6 +2090,8 @@ setup(void)
 	cursor[CurNormal] = drw_cur_create(drw, XC_left_ptr);
 	cursor[CurResize] = drw_cur_create(drw, XC_sizing);
 	cursor[CurMove] = drw_cur_create(drw, XC_fleur);
+	/* load TOML configuration, falling back to config.h */
+	loadconfig();
 	/* init appearance */
 	scheme = ecalloc(LENGTH(colors), sizeof(Clr *));
 	for (i = 0; i < LENGTH(colors); i++)

@@ -1,0 +1,104 @@
+# dwm key bindings — one binding per line.
+#
+# Loaded at startup by loadhotkeys(). If this file is missing, empty or has
+# no valid entries, dwm falls back to the minimal bindings in dwm/config.h.
+#
+# Fields read by dwm.c:
+#   mods    modifiers: "Mod4" (Super), "Shift", "Control", "Mod1".."Mod5"
+#   key     X11 keysym: Return, space, Tab, comma, period, a-z, 0-9, ...
+#   action  spawn, view, tag, toggleview, toggletag, focusstack, incnmaster,
+#           setmfact, setlayout, zoom, killclient, togglefloating, focusmon,
+#           tagmon, quit
+#   command command line for spawn (split on spaces/tabs, no shell quoting)
+#   tag     1-based tag number, or -1 for all tags
+#   arg_i   integer argument (focusstack, incnmaster, focusmon, tagmon, quit)
+#   arg_f   float argument (setmfact)
+#   layout  tile / floating / monocle (setlayout)
+#
+# Syntax: keys = [ { ... }, ... ] with one inline table per line.
+
+keys = [
+  # launchers
+  { mods = ["Mod4"], key = "Return", action = "spawn", command = "kitty" }, # terminal
+  { mods = ["Mod4", "Shift"], key = "s", action = "spawn", command = "flameshot gui" }, # screenshot
+  { mods = ["Mod4"], key = "d", action = "spawn", command = "rofi -show drun" }, # launcher
+
+  # focus and master area
+  { mods = ["Mod4"], key = "j", action = "focusstack", arg_i = 1 }, # next window
+  { mods = ["Mod4"], key = "k", action = "focusstack", arg_i = -1 }, # previous window
+  { mods = ["Mod4"], key = "i", action = "incnmaster", arg_i = 1 }, # add master
+  { mods = ["Mod4"], key = "space", action = "incnmaster", arg_i = -1 }, # remove master
+  { mods = ["Mod4"], key = "h", action = "setmfact", arg_f = -0.05 }, # shrink master
+  { mods = ["Mod4"], key = "l", action = "setmfact", arg_f = 0.05 }, # grow master
+
+  # window management
+  { mods = ["Mod4", "Shift"], key = "Return", action = "zoom" }, # promote to master
+  { mods = ["Mod4"], key = "Tab", action = "view" }, # previous tagset
+  { mods = ["Mod4"], key = "q", action = "killclient" }, # close window
+  { mods = ["Mod4", "Shift"], key = "space", action = "togglefloating" }, # float/tile
+
+  # layouts
+  { mods = ["Mod4"], key = "t", action = "setlayout", layout = "tile" },
+  { mods = ["Mod4"], key = "f", action = "setlayout", layout = "floating" },
+  { mods = ["Mod4"], key = "m", action = "setlayout", layout = "monocle" },
+
+  # all tags
+  { mods = ["Mod4"], key = "0", action = "view", tag = -1 },
+  { mods = ["Mod4", "Shift"], key = "0", action = "tag", tag = -1 },
+
+  # monitors
+  { mods = ["Mod4"], key = "comma", action = "focusmon", arg_i = -1 },
+  { mods = ["Mod4"], key = "period", action = "focusmon", arg_i = 1 },
+  { mods = ["Mod4", "Shift"], key = "comma", action = "tagmon", arg_i = -1 },
+  { mods = ["Mod4", "Shift"], key = "period", action = "tagmon", arg_i = 1 },
+
+  # tags 1-9: view / toggleview / tag / toggletag
+  { mods = ["Mod4"], key = "1", action = "view", tag = 1 },
+  { mods = ["Mod4", "Control"], key = "1", action = "toggleview", tag = 1 },
+  { mods = ["Mod4", "Shift"], key = "1", action = "tag", tag = 1 },
+  { mods = ["Mod4", "Control", "Shift"], key = "1", action = "toggletag", tag = 1 },
+
+  { mods = ["Mod4"], key = "2", action = "view", tag = 2 },
+  { mods = ["Mod4", "Control"], key = "2", action = "toggleview", tag = 2 },
+  { mods = ["Mod4", "Shift"], key = "2", action = "tag", tag = 2 },
+  { mods = ["Mod4", "Control", "Shift"], key = "2", action = "toggletag", tag = 2 },
+
+  { mods = ["Mod4"], key = "3", action = "view", tag = 3 },
+  { mods = ["Mod4", "Control"], key = "3", action = "toggleview", tag = 3 },
+  { mods = ["Mod4", "Shift"], key = "3", action = "tag", tag = 3 },
+  { mods = ["Mod4", "Control", "Shift"], key = "3", action = "toggletag", tag = 3 },
+
+  { mods = ["Mod4"], key = "4", action = "view", tag = 4 },
+  { mods = ["Mod4", "Control"], key = "4", action = "toggleview", tag = 4 },
+  { mods = ["Mod4", "Shift"], key = "4", action = "tag", tag = 4 },
+  { mods = ["Mod4", "Control", "Shift"], key = "4", action = "toggletag", tag = 4 },
+
+  { mods = ["Mod4"], key = "5", action = "view", tag = 5 },
+  { mods = ["Mod4", "Control"], key = "5", action = "toggleview", tag = 5 },
+  { mods = ["Mod4", "Shift"], key = "5", action = "tag", tag = 5 },
+  { mods = ["Mod4", "Control", "Shift"], key = "5", action = "toggletag", tag = 5 },
+
+  { mods = ["Mod4"], key = "6", action = "view", tag = 6 },
+  { mods = ["Mod4", "Control"], key = "6", action = "toggleview", tag = 6 },
+  { mods = ["Mod4", "Shift"], key = "6", action = "tag", tag = 6 },
+  { mods = ["Mod4", "Control", "Shift"], key = "6", action = "toggletag", tag = 6 },
+
+  { mods = ["Mod4"], key = "7", action = "view", tag = 7 },
+  { mods = ["Mod4", "Control"], key = "7", action = "toggleview", tag = 7 },
+  { mods = ["Mod4", "Shift"], key = "7", action = "tag", tag = 7 },
+  { mods = ["Mod4", "Control", "Shift"], key = "7", action = "toggletag", tag = 7 },
+
+  { mods = ["Mod4"], key = "8", action = "view", tag = 8 },
+  { mods = ["Mod4", "Control"], key = "8", action = "toggleview", tag = 8 },
+  { mods = ["Mod4", "Shift"], key = "8", action = "tag", tag = 8 },
+  { mods = ["Mod4", "Control", "Shift"], key = "8", action = "toggletag", tag = 8 },
+
+  { mods = ["Mod4"], key = "9", action = "view", tag = 9 },
+  { mods = ["Mod4", "Control"], key = "9", action = "toggleview", tag = 9 },
+  { mods = ["Mod4", "Shift"], key = "9", action = "tag", tag = 9 },
+  { mods = ["Mod4", "Control", "Shift"], key = "9", action = "toggletag", tag = 9 },
+
+  # session
+  { mods = ["Mod4", "Shift"], key = "q", action = "quit", arg_i = 0 }, # quit dwm
+  { mods = ["Mod4", "Control", "Shift"], key = "q", action = "quit", arg_i = 1 }, # restart via execvp
+]
