@@ -147,6 +147,7 @@ static void arrange(Monitor *m);
 static void arrangemon(Monitor *m);
 static void attach(Client *c);
 static void attachstack(Client *c);
+static void bstack(Monitor *m);
 static void buttonpress(XEvent *e);
 static void checkotherwm(void);
 static void cleanup(void);
@@ -156,6 +157,7 @@ static void configure(Client *c);
 static void configurenotify(XEvent *e);
 static void configurerequest(XEvent *e);
 static Monitor *createmon(void);
+static void cyclelayout(const Arg *arg);
 static void destroynotify(XEvent *e);
 static void detach(Client *c);
 static void detachstack(Client *c);
@@ -170,6 +172,7 @@ static Atom getatomprop(Client *c, Atom prop);
 static int getrootptr(int *x, int *y);
 static long getstate(Window w);
 static int gettextprop(Window w, Atom atom, char *text, unsigned int size);
+static void gaplessgrid(Monitor *m);
 static void grabbuttons(Client *c, int focused);
 static void grabkeys(void);
 static void incnmaster(const Arg *arg);
@@ -288,6 +291,7 @@ typedef struct {
 } Action;
 
 static const Action actions[] = {
+	{ "cyclelayout",    cyclelayout },
 	{ "focusdir",       focusdir },
 	{ "focusmon",       focusmon },
 	{ "focusstack",     focusstack },
@@ -562,6 +566,15 @@ parsekey(const TomlDoc *doc, int idx, Key *k, const char *path)
 			return 0;
 		}
 		k->arg.v = &layouts[i];
+	} else if (k->func == cyclelayout) {
+		if ((v = toml_table_get(doc, "keys", idx, "arg_i"))) {
+			if (v->type != TOML_INT) {
+				fprintf(stderr, "dwm: %s: keys[%d]: cyclelayout 'arg_i' must be an integer\n",
+				        path, idx);
+				return 0;
+			}
+			k->arg.i = (int)v->i;
+		}
 	} else if (k->func == view) {
 		if ((v = toml_table_get(doc, "keys", idx, "tag"))
 		&& !parsetag(v, &k->arg.ui, path, idx))
@@ -1005,6 +1018,44 @@ buttonpress(XEvent *e)
 }
 
 void
+bstack(Monitor *m)
+{
+	int i, mh, mx, n, nmaster, sh, tx, ty, w;
+	Client *c;
+
+	for (n = 0, c = nexttiled(m->clients); c; c = nexttiled(c->next), n++);
+	if (n == 0)
+		return;
+
+	nmaster = MIN(n, m->nmaster);
+	if (nmaster == 0) {
+		mh = 0;
+		ty = m->wy;
+	} else if (n > nmaster) {
+		mh = m->wh / 2;
+		ty = m->wy + mh;
+	} else {
+		mh = m->wh;
+		ty = m->wy;
+	}
+	sh = m->wh - mh;
+
+	for (i = mx = tx = 0, c = nexttiled(m->clients); c; c = nexttiled(c->next), i++) {
+		if (i < nmaster) {
+			w = (m->ww - mx) / (nmaster - i);
+			resize(c, m->wx + mx, m->wy, w - 2 * c->bw,
+				mh - 2 * c->bw, 0);
+			mx += w;
+		} else {
+			w = (m->ww - tx) / (n - i);
+			resize(c, m->wx + tx, ty, w - 2 * c->bw,
+				sh - 2 * c->bw, 0);
+			tx += w;
+		}
+	}
+}
+
+void
 checkotherwm(void)
 {
 	xerrorxlib = XSetErrorHandler(xerrorstart);
@@ -1187,6 +1238,31 @@ createmon(void)
 	m->lt[0] = &layouts[0];
 	m->lt[1] = &layouts[1 % LENGTH(layouts)];
 	return m;
+}
+
+void
+cyclelayout(const Arg *arg)
+{
+	Client *c;
+	size_t i;
+
+	for (i = 0; i < LENGTH(layouts); i++)
+		if (selmon->lt[selmon->sellt] == &layouts[i])
+			break;
+	if (i == LENGTH(layouts))
+		return;
+	if (arg && arg->i < 0)
+		i = (i + LENGTH(layouts) - 1) % LENGTH(layouts);
+	else
+		i = (i + 1) % LENGTH(layouts);
+	selmon->lt[selmon->sellt] = &layouts[i];
+	/* a tiling layout takes back the windows floated by the mouse */
+	if (selmon->lt[selmon->sellt]->arrange)
+		for (c = selmon->clients; c; c = c->next)
+			if (c->mousefloat && !c->isfullscreen)
+				c->isfloating = c->mousefloat = 0;
+	if (selmon->sel)
+		arrange(selmon);
 }
 
 void
@@ -1440,6 +1516,41 @@ gettextprop(Window w, Atom atom, char *text, unsigned int size)
 	}
 	XFree(name.value);
 	return 1;
+}
+
+void
+gaplessgrid(Monitor *m)
+{
+	int ch, cn, cols, cw, cx, cy, i, n, rn, rows;
+	Client *c;
+
+	for (n = 0, c = nexttiled(m->clients); c; c = nexttiled(c->next), n++);
+	if (n == 0)
+		return;
+
+	/* grid dimensions */
+	for (cols = 0; cols <= n / 2; cols++)
+		if (cols * cols >= n)
+			break;
+	if (n == 5) /* not 1:2:2, but 2:3 */
+		cols = 2;
+	rows = n / cols;
+
+	/* window geometries */
+	cw = cols ? m->ww / cols : m->ww;
+	cn = rn = 0;
+	for (i = 0, c = nexttiled(m->clients); c; c = nexttiled(c->next), i++) {
+		if (i / rows + 1 > cols - n % cols)
+			rows = n / cols + 1;
+		ch = m->wh / rows;
+		cx = m->wx + cn * cw;
+		cy = m->wy + rn * ch;
+		resize(c, cx, cy, cw - 2 * c->bw, ch - 2 * c->bw, 0);
+		if (++rn >= rows) {
+			rn = 0;
+			cn++;
+		}
+	}
 }
 
 void

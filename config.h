@@ -37,11 +37,13 @@ static const int refreshrate = 60;  /* refresh rate (per second) for client move
 
 static const Layout layouts[] = {
 	/* arrange function */
-	{ tile },    /* first entry is default */
-	{ NULL },    /* no layout function means floating behavior */
+	{ tile },        /* first entry is default */
+	{ gaplessgrid }, /* gapless grid */
+	{ bstack },      /* master row on top, stack row below */
+	{ NULL },        /* no layout function means floating behavior */
 };
 /* names used by setlayout in hotkeys.toml; keep in sync with layouts[] */
-static const char *layoutnames[] = { "tile", "floating" };
+static const char *layoutnames[] = { "tile", "gaplessgrid", "bstack", "floating" };
 
 /* TOML configuration directory, relative to $HOME */
 static const char configdir[] = "/Documentos/GitHub/.dotfiles/config";
