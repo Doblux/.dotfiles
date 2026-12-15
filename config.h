@@ -39,10 +39,9 @@ static const Layout layouts[] = {
 	/* arrange function */
 	{ tile },    /* first entry is default */
 	{ NULL },    /* no layout function means floating behavior */
-	{ monocle },
 };
 /* names used by setlayout in hotkeys.toml; keep in sync with layouts[] */
-static const char *layoutnames[] = { "tile", "floating", "monocle" };
+static const char *layoutnames[] = { "tile", "floating" };
 
 /* TOML configuration directory, relative to $HOME */
 static const char configdir[] = "/Documentos/GitHub/.dotfiles/config";

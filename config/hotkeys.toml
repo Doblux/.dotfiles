@@ -16,7 +16,7 @@
 #           resizestep: -1 master narrower, 1 master wider,
 #                       -2 move divider up, 2 move divider down)
 #   arg_f   float argument (setmfact)
-#   layout  tile / floating / monocle (setlayout)
+#   layout  tile / floating
 #
 # Syntax: keys = [ { ... }, ... ] with one inline table per line.
 
@@ -51,7 +51,6 @@ keys = [
   # layouts
   { mods = ["Mod4"], key = "t", action = "setlayout", layout = "tile" },
   { mods = ["Mod4"], key = "f", action = "setlayout", layout = "floating" },
-  { mods = ["Mod4"], key = "m", action = "setlayout", layout = "monocle" },
 
   # all tags
   { mods = ["Mod4"], key = "0", action = "view", tag = -1 },
