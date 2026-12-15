@@ -74,7 +74,6 @@ enum { ClkClientWin, ClkRootWin, ClkLast }; /* clicks */
 typedef union {
 	int i;
 	unsigned int ui;
-	float f;
 	const void *v;
 } Arg;
 
@@ -98,7 +97,7 @@ struct Client {
 	int bw, oldbw;
 	unsigned int tags;
 	int isfixed, isfloating, isurgent, neverfocus, oldstate, isfullscreen;
-	int mousefloat; /* floated by dragging in tile layout; undone by setlayout */
+	int mousefloat; /* floated with the mouse; undone by setlayout */
 	Client *next;
 	Client *snext;
 	Monitor *mon;
@@ -201,7 +200,6 @@ static void setclientstate(Client *c, long state);
 static void setfocus(Client *c);
 static void setfullscreen(Client *c, int fullscreen);
 static void setlayout(const Arg *arg);
-static void setmfact(const Arg *arg);
 static void setup(void);
 static void seturgent(Client *c, int urg);
 static void showhide(Client *c);
@@ -212,6 +210,7 @@ static void tag(const Arg *arg);
 static void tagmon(const Arg *arg);
 static void tile(Monitor *m);
 static void togglefloating(const Arg *arg);
+static void togglefullscreen(const Arg *arg);
 static void toggletag(const Arg *arg);
 static void toggleview(const Arg *arg);
 static void unfocus(Client *c, int setfocus);
@@ -297,11 +296,10 @@ static const Action actions[] = {
 	{ "quit",           quit },
 	{ "resizestep",     resizestep },
 	{ "setlayout",      setlayout },
-	{ "setmfact",       setmfact },
 	{ "spawn",          spawn },
 	{ "tag",            tag },
 	{ "tagmon",         tagmon },
-	{ "togglefloating", togglefloating },
+	{ "togglefullscreen", togglefullscreen },
 	{ "toggletag",      toggletag },
 	{ "toggleview",     toggleview },
 	{ "view",           view },
@@ -582,14 +580,6 @@ parsekey(const TomlDoc *doc, int idx, Key *k, const char *path)
 			        path, idx, LENGTH(tags));
 			return 0;
 		}
-	} else if (k->func == setmfact) {
-		if (!(v = toml_table_get(doc, "keys", idx, "arg_f"))
-		|| (v->type != TOML_FLOAT && v->type != TOML_INT)) {
-			fprintf(stderr, "dwm: %s: keys[%d]: setmfact needs a numeric 'arg_f'\n",
-			        path, idx);
-			return 0;
-		}
-		k->arg.f = v->type == TOML_FLOAT ? (float)v->d : (float)v->i;
 	} else if (k->func == focusdir || k->func == focusstack
 	        || k->func == incnmaster || k->func == focusmon
 	        || k->func == tagmon || k->func == resizestep
@@ -609,7 +599,7 @@ static void
 loadhotkeys(void)
 {
 	static const char *const fields[] = {
-		"mods", "key", "action", "command", "tag", "arg_i", "arg_f", "layout"
+		"mods", "key", "action", "command", "tag", "arg_i", "layout"
 	};
 	static const char *const sections[] = { "keys" };
 	char path[PATH_MAX];
@@ -2164,21 +2154,6 @@ setlayout(const Arg *arg)
 		arrange(selmon);
 }
 
-/* arg > 1.0 will set mfact absolutely */
-void
-setmfact(const Arg *arg)
-{
-	float f;
-
-	if (!arg || !selmon->lt[selmon->sellt]->arrange)
-		return;
-	f = arg->f < 1.0 ? arg->f + selmon->mfact : arg->f - 1.0;
-	if (f < 0.05 || f > 0.95)
-		return;
-	selmon->mfact = f;
-	arrange(selmon);
-}
-
 void
 setup(void)
 {
@@ -2417,17 +2392,28 @@ tile(Monitor *m)
 void
 togglefloating(const Arg *arg)
 {
+	int wasfloating;
+
 	(void)arg;
 	if (!selmon->sel)
 		return;
 	if (selmon->sel->isfullscreen) /* no support for fullscreen windows */
 		return;
-	selmon->sel->mousefloat = 0;
-	selmon->sel->isfloating = !selmon->sel->isfloating || selmon->sel->isfixed;
+	wasfloating = selmon->sel->isfloating;
+	selmon->sel->isfloating = !wasfloating || selmon->sel->isfixed;
+	selmon->sel->mousefloat = !wasfloating && selmon->sel->isfloating;
 	if (selmon->sel->isfloating)
 		resize(selmon->sel, selmon->sel->x, selmon->sel->y,
 			selmon->sel->w, selmon->sel->h, 0);
 	arrange(selmon);
+}
+
+void
+togglefullscreen(const Arg *arg)
+{
+	(void)arg;
+	if (selmon->sel)
+		setfullscreen(selmon->sel, !selmon->sel->isfullscreen);
 }
 
 void
