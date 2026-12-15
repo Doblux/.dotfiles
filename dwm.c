@@ -67,7 +67,7 @@ enum { SchemeNorm, SchemeSel }; /* color schemes */
 enum { ColBorder }; /* color index */
 enum { NetSupported, NetWMName, NetWMState, NetWMCheck,
        NetWMFullscreen, NetActiveWindow, NetWMWindowType,
-       NetWMWindowTypeDialog, NetClientList, NetLast }; /* EWMH atoms */
+       NetWMWindowTypeDialog, NetWMWindowTypeDock, NetClientList, NetLast }; /* EWMH atoms */
 enum { WMProtocols, WMDelete, WMState, WMTakeFocus, WMLast }; /* default atoms */
 enum { ClkClientWin, ClkRootWin, ClkLast }; /* clicks */
 
@@ -188,6 +188,7 @@ static void movemouse(const Arg *arg);
 static Client *nexttiled(Client *c);
 static void pop(Client *c);
 static void propertynotify(XEvent *e);
+static void publishstate(void);
 static void quit(const Arg *arg);
 static Monitor *recttomon(int x, int y, int w, int h);
 static void resize(Client *c, int x, int y, int w, int h, int interact);
@@ -268,7 +269,7 @@ static Clr **scheme;
 static Display *dpy;
 static Drw *drw;
 static Monitor *mons, *selmon;
-static Window root, wmcheckwin;
+static Window root, wmcheckwin, dockwin;
 
 /* configuration, allows nested code to access above variables */
 #include "config.h"
@@ -970,6 +971,7 @@ arrange(Monitor *m)
 		restack(m);
 	} else for (m = mons; m; m = m->next)
 		arrangemon(m);
+	publishstate();
 }
 
 void
@@ -1274,7 +1276,9 @@ destroynotify(XEvent *e)
 	Client *c;
 	XDestroyWindowEvent *ev = &e->xdestroywindow;
 
-	if ((c = wintoclient(ev->window)))
+	if (ev->window == dockwin)
+		dockwin = None;
+	else if ((c = wintoclient(ev->window)))
 		unmanage(c, 1);
 }
 
@@ -1397,6 +1401,7 @@ focus(Client *c)
 		XDeleteProperty(dpy, root, netatom[NetActiveWindow]);
 	}
 	selmon->sel = c;
+	publishstate();
 }
 
 void
@@ -1461,20 +1466,26 @@ focusstack(const Arg *arg)
 }
 
 Atom
-getatomprop(Client *c, Atom prop)
+getwindowprop(Window w, Atom prop)
 {
 	int format;
 	unsigned long nitems, dl;
 	unsigned char *p = NULL;
 	Atom da, atom = None;
 
-	if (XGetWindowProperty(dpy, c->win, prop, 0L, sizeof atom, False, XA_ATOM,
+	if (XGetWindowProperty(dpy, w, prop, 0L, sizeof atom, False, XA_ATOM,
 		&da, &format, &nitems, &dl, &p) == Success && p) {
 		if (nitems > 0 && format == 32)
 			atom = *(long *)p;
 		XFree(p);
 	}
 	return atom;
+}
+
+Atom
+getatomprop(Client *c, Atom prop)
+{
+	return getwindowprop(c->win, prop);
 }
 
 int
@@ -1721,6 +1732,8 @@ manage(Window w, XWindowAttributes *wa)
 	c->mon->sel = c;
 	arrange(c->mon);
 	XMapWindow(dpy, c->win);
+	if (dockwin && !c->isfullscreen)
+		XRaiseWindow(dpy, dockwin); /* the bar stays above newly mapped windows */
 	focus(NULL);
 }
 
@@ -1742,6 +1755,11 @@ maprequest(XEvent *e)
 
 	if (!XGetWindowAttributes(dpy, ev->window, &wa) || wa.override_redirect)
 		return;
+	if (getwindowprop(ev->window, netatom[NetWMWindowType]) == netatom[NetWMWindowTypeDock]) {
+		dockwin = ev->window; /* docks are unmanaged: no tiling, focus or border */
+		XMapRaised(dpy, dockwin);
+		return;
+	}
 	if (!wintoclient(ev->window))
 		manage(ev->window, &wa);
 }
@@ -1877,6 +1895,73 @@ propertynotify(XEvent *e)
 		if (ev->atom == netatom[NetWMWindowType])
 			updatewindowtype(c);
 	}
+}
+
+void
+publishstate(void)
+{
+	char json[1024], path[PATH_MAX], tmp[PATH_MAX + 16];
+	static char last[sizeof json];
+	Client *c;
+	const char *dir, *s;
+	unsigned int i, occ = 0;
+	ssize_t w;
+	size_t off, total;
+	int fd, n;
+
+	if (!selmon)
+		return;
+	dir = getenv("XDG_RUNTIME_DIR");
+	if (!dir || !*dir)
+		dir = "/tmp";
+	if (snprintf(path, sizeof(path), "%s/dwm-bar.json", dir) >= (int)sizeof(path))
+		return;
+
+	for (c = selmon->clients; c; c = c->next)
+		occ |= c->tags;
+	n = snprintf(json, sizeof(json), "{\"sel\":%u,\"occ\":%u,\"tags\":[",
+		selmon->tagset[selmon->seltags], occ);
+	for (i = 0; i < LENGTH(tags); i++)
+		n += snprintf(json + n, sizeof(json) - (size_t)n, "%s\"%s\"", i ? "," : "", tags[i]);
+	n += snprintf(json + n, sizeof(json) - (size_t)n, "],\"title\":\"");
+	for (s = selmon->sel ? selmon->sel->name : ""; *s; s++) {
+		unsigned char ch = (unsigned char)*s;
+
+		if ((size_t)n + 4 >= sizeof(json))
+			break;
+		if (ch == '"' || ch == '\\')
+			json[n++] = '\\';
+		else if (ch < 0x20)
+			ch = ' ';
+		json[n++] = (char)ch;
+	}
+	json[n++] = '"';
+	json[n++] = '}';
+	json[n] = '\0';
+	if (strcmp(json, last) == 0)
+		return;
+
+	if (snprintf(tmp, sizeof(tmp), "%s.tmp", path) >= (int)sizeof(tmp))
+		return;
+	fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+	if (fd == -1)
+		return;
+	total = (size_t)n;
+	off = 0;
+	while (off < total) {
+		w = write(fd, json + off, total - off);
+		if (w <= 0) {
+			close(fd);
+			unlink(tmp);
+			return;
+		}
+		off += (size_t)w;
+	}
+	if (close(fd) == -1 || rename(tmp, path) == -1) {
+		unlink(tmp);
+		return;
+	}
+	memcpy(last, json, total + 1);
 }
 
 void
@@ -2152,6 +2237,10 @@ scan(void)
 			if (!XGetWindowAttributes(dpy, wins[i], &wa)
 			|| wa.override_redirect || XGetTransientForHint(dpy, wins[i], &d1))
 				continue;
+			if (getwindowprop(wins[i], netatom[NetWMWindowType]) == netatom[NetWMWindowTypeDock]) {
+				dockwin = wins[i]; /* already mapped: keep it above the stack */
+				continue;
+			}
 			if (wa.map_state == IsViewable || getstate(wins[i]) == IconicState)
 				manage(wins[i], &wa);
 		}
@@ -2325,6 +2414,7 @@ setup(void)
 	netatom[NetWMFullscreen] = XInternAtom(dpy, "_NET_WM_STATE_FULLSCREEN", False);
 	netatom[NetWMWindowType] = XInternAtom(dpy, "_NET_WM_WINDOW_TYPE", False);
 	netatom[NetWMWindowTypeDialog] = XInternAtom(dpy, "_NET_WM_WINDOW_TYPE_DIALOG", False);
+	netatom[NetWMWindowTypeDock] = XInternAtom(dpy, "_NET_WM_WINDOW_TYPE_DOCK", False);
 	netatom[NetClientList] = XInternAtom(dpy, "_NET_CLIENT_LIST", False);
 	/* init cursors */
 	cursor[CurNormal] = drw_cur_create(drw, XC_left_ptr);
@@ -2660,8 +2750,14 @@ unmapnotify(XEvent *e)
 void
 updatebarpos(Monitor *m)
 {
-	m->wy = m->my;
-	m->wh = m->mh;
+	/* shortcut: the bar lives on the primary screen but every monitor reserves it */
+	if (m->mh <= (int)barheight) { /* keep a non-negative window area */
+		m->wy = m->my;
+		m->wh = m->mh;
+		return;
+	}
+	m->wy = m->my + barheight;
+	m->wh = m->mh - barheight;
 }
 
 void
@@ -2825,6 +2921,7 @@ updatetitle(Client *c)
 		gettextprop(c->win, XA_WM_NAME, c->name, sizeof c->name);
 	if (c->name[0] == '\0') /* hack to mark broken clients */
 		strcpy(c->name, broken);
+	publishstate();
 }
 
 void

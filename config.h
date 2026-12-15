@@ -3,16 +3,14 @@
 /* appearance (runtime values, may be overridden by themes.toml) */
 static unsigned int borderpx        = 1;        /* border pixel of windows */
 static unsigned int snap            = 32;       /* snap pixel */
+static const unsigned int barheight = 30;       /* top area reserved for the Quickshell bar */
 static const char dmenufont[]       = "monospace:size=10";
-static const char col_gray1[]       = "#222222";
-static const char col_gray2[]       = "#444444";
-static const char col_gray3[]       = "#bbbbbb";
-static const char col_gray4[]       = "#eeeeee";
-static const char col_cyan[]        = "#005577";
+static const char col_norm[]        = "#2A1A21";
+static const char col_sel[]         = "#FFD9E4";
 static const char *colors[][1]      = {
 	/*               border   */
-	[SchemeNorm] = { col_gray2 },
-	[SchemeSel]  = { col_cyan  },
+	[SchemeNorm] = { col_norm },
+	[SchemeSel]  = { col_sel  },
 };
 
 /* tagging */

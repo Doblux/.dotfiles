@@ -1,13 +1,14 @@
 # dwm theme — one setting per line.
 #
-# Loaded at startup by loadtheme(). This build has no bar or Xft text, so the
-# colors are window borders only. If this file is missing, empty or invalid,
-# the built-in values in config.h apply.
+# Loaded at startup by loadtheme(). This build has no Xft text; the bar is
+# drawn by Quickshell, which owns its own palette in config/quickshell/theme.js.
+# The colors below are window borders only. If this file is missing, empty or
+# invalid, the built-in values in config.h apply.
 
 [theme]
 borderpx = 1
 snap = 32
 
 [colors]
-norm = "#444444"
-sel = "#005577"
+norm = "#2A1A21"
+sel = "#FFD9E4"
