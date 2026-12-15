@@ -7,11 +7,11 @@
 #   mods    modifiers: "Mod4" (Super), "Shift", "Control", "Mod1".."Mod5"
 #   key     X11 keysym: Return, space, Tab, comma, period, a-z, 0-9, ...
 #   action  spawn, view, tag, toggleview, toggletag, focusdir, focusstack,
-#           incnmaster, setlayout, cyclelayout, resizestep, zoom, killclient,
-#           togglefullscreen, focusmon, tagmon, quit
+#           swapdir, incnmaster, setlayout, cyclelayout, resizestep, zoom,
+#           killclient, togglefullscreen, focusmon, tagmon, quit
 #   command command line for spawn (split on spaces/tabs, no shell quoting)
 #   tag     1-based tag number, or -1 for all tags
-#   arg_i   integer argument (focusdir: -1 left, 1 right, -2 up, 2 down;
+#   arg_i   integer argument (focusdir/swapdir: -1 left, 1 right, -2 up, 2 down;
 #           cyclelayout: omitted/0 next, negative previous;
 #           focusstack, incnmaster, focusmon, tagmon, quit,
 #           resizestep: -1 master narrower, 1 master wider,
@@ -33,6 +33,12 @@ keys = [
   { mods = ["Mod4"], key = "Down", action = "focusdir", arg_i = 2 }, # focus down
   { mods = ["Mod4"], key = "i", action = "incnmaster", arg_i = 1 }, # add master
   { mods = ["Mod4"], key = "space", action = "incnmaster", arg_i = -1 }, # remove master
+
+  # swap focused window with the neighbor in that direction
+  { mods = ["Mod4", "Control"], key = "Left", action = "swapdir", arg_i = -1 }, # swap left
+  { mods = ["Mod4", "Control"], key = "Right", action = "swapdir", arg_i = 1 }, # swap right
+  { mods = ["Mod4", "Control"], key = "Up", action = "swapdir", arg_i = -2 }, # swap up
+  { mods = ["Mod4", "Control"], key = "Down", action = "swapdir", arg_i = 2 }, # swap down
 
   # window management
   { mods = ["Mod4", "Shift"], key = "Return", action = "zoom" }, # promote to master

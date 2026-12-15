@@ -161,6 +161,7 @@ static void cyclelayout(const Arg *arg);
 static void destroynotify(XEvent *e);
 static void detach(Client *c);
 static void detachstack(Client *c);
+static Client *dirtarget(Client *c, int dir);
 static Monitor *dirtomon(int dir);
 static void enternotify(XEvent *e);
 static void focus(Client *c);
@@ -209,6 +210,7 @@ static void showhide(Client *c);
 static void sighup(int unused);
 static void sigterm(int unused);
 static void spawn(const Arg *arg);
+static void swapdir(const Arg *arg);
 static void tag(const Arg *arg);
 static void tagmon(const Arg *arg);
 static void tile(Monitor *m);
@@ -301,6 +303,7 @@ static const Action actions[] = {
 	{ "resizestep",     resizestep },
 	{ "setlayout",      setlayout },
 	{ "spawn",          spawn },
+	{ "swapdir",        swapdir },
 	{ "tag",            tag },
 	{ "tagmon",         tagmon },
 	{ "togglefullscreen", togglefullscreen },
@@ -596,7 +599,7 @@ parsekey(const TomlDoc *doc, int idx, Key *k, const char *path)
 	} else if (k->func == focusdir || k->func == focusstack
 	        || k->func == incnmaster || k->func == focusmon
 	        || k->func == tagmon || k->func == resizestep
-	        || k->func == quit) {
+	        || k->func == swapdir || k->func == quit) {
 		if (!(v = toml_table_get(doc, "keys", idx, "arg_i"))
 		|| v->type != TOML_INT) {
 			fprintf(stderr, "dwm: %s: keys[%d]: action needs an integer 'arg_i'\n",
@@ -1298,6 +1301,46 @@ detachstack(Client *c)
 	}
 }
 
+Client *
+dirtarget(Client *c, int dir)
+{
+	Client *p, *target = NULL;
+	int best = INT_MAX, cbottom, cleft, cright, ctop, cx, cy, dist, dx, dy;
+
+	if (!c || (dir != -1 && dir != 1 && dir != -2 && dir != 2))
+		return NULL;
+
+	cx = c->x + WIDTH(c) / 2;
+	cy = c->y + HEIGHT(c) / 2;
+	cleft = c->x;
+	cright = c->x + WIDTH(c);
+	ctop = c->y;
+	cbottom = c->y + HEIGHT(c);
+
+	for (p = nexttiled(c->mon->clients); p; p = nexttiled(p->next)) {
+		if (p == c)
+			continue;
+		switch (dir) { /* require a window on that side, no wrap */
+		case -1: if (p->x + WIDTH(p) > cleft) continue; break;
+		case  1: if (p->x < cright) continue; break;
+		case -2: if (p->y + HEIGHT(p) > ctop) continue; break;
+		case  2: if (p->y < cbottom) continue; break;
+		}
+		dx = p->x + WIDTH(p) / 2 - cx;
+		dy = p->y + HEIGHT(p) / 2 - cy;
+		/* primary-axis distance first, perpendicular offset second */
+		if (dir == -1 || dir == 1)
+			dist = abs(dx) + 2 * abs(dy);
+		else
+			dist = abs(dy) + 2 * abs(dx);
+		if (dist < best) {
+			best = dist;
+			target = p;
+		}
+	}
+	return target;
+}
+
 Monitor *
 dirtomon(int dir)
 {
@@ -1359,42 +1402,9 @@ focus(Client *c)
 void
 focusdir(const Arg *arg)
 {
-	Client *c, *p, *target = NULL;
-	int best = INT_MAX, cbottom, cleft, cright, ctop, cx, cy, dist, dx, dy;
+	Client *target;
 
-	if (!(c = selmon->sel)
-	|| (arg->i != -1 && arg->i != 1 && arg->i != -2 && arg->i != 2))
-		return;
-
-	cx = c->x + WIDTH(c) / 2;
-	cy = c->y + HEIGHT(c) / 2;
-	cleft = c->x;
-	cright = c->x + WIDTH(c);
-	ctop = c->y;
-	cbottom = c->y + HEIGHT(c);
-
-	for (p = nexttiled(selmon->clients); p; p = nexttiled(p->next)) {
-		if (p == c)
-			continue;
-		switch (arg->i) { /* require a window on that side, no wrap */
-		case -1: if (p->x + WIDTH(p) > cleft) continue; break;
-		case  1: if (p->x < cright) continue; break;
-		case -2: if (p->y + HEIGHT(p) > ctop) continue; break;
-		case  2: if (p->y < cbottom) continue; break;
-		}
-		dx = p->x + WIDTH(p) / 2 - cx;
-		dy = p->y + HEIGHT(p) / 2 - cy;
-		/* primary-axis distance first, perpendicular offset second */
-		if (arg->i == -1 || arg->i == 1)
-			dist = abs(dx) + 2 * abs(dy);
-		else
-			dist = abs(dy) + 2 * abs(dx);
-		if (dist < best) {
-			best = dist;
-			target = p;
-		}
-	}
-	if (target) {
+	if ((target = dirtarget(selmon->sel, arg->i))) {
 		focus(target);
 		restack(selmon);
 	}
@@ -2432,6 +2442,46 @@ spawn(const Arg *arg)
 		execvp(((char **)arg->v)[0], (char **)arg->v);
 		die("dwm: execvp '%s' failed:", ((char **)arg->v)[0]);
 	}
+}
+
+void
+swapdir(const Arg *arg)
+{
+	Client *sel, *target, *selnext, *targetnext;
+	Client **sp, **tp;
+
+	if (!(sel = selmon->sel) || sel->isfloating || sel->isfullscreen)
+		return;
+	target = dirtarget(sel, arg->i);
+	if (!target || target == sel || target->isfloating || target->isfullscreen)
+		return;
+
+	for (sp = &selmon->clients; *sp && *sp != sel; sp = &(*sp)->next);
+	for (tp = &selmon->clients; *tp && *tp != target; tp = &(*tp)->next);
+	if (!*sp || !*tp)
+		return;
+
+	/* keep both successor links before relinking either node */
+	selnext = sel->next;
+	targetnext = target->next;
+
+	if (selnext == target) {
+		*sp = target;
+		sel->next = targetnext;
+		target->next = sel;
+	} else if (targetnext == sel) {
+		*tp = sel;
+		target->next = selnext;
+		sel->next = target;
+	} else {
+		*sp = target;
+		target->next = selnext;
+		*tp = sel;
+		sel->next = targetnext;
+	}
+	focus(sel);
+	arrange(selmon);
+	restack(selmon);
 }
 
 void
