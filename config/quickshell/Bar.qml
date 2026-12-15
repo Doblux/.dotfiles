@@ -5,6 +5,8 @@ import "theme.js" as Theme
 Item {
     id: bar
 
+    signal viewRequested(int tag)
+
     property var state: ({})
     // Resolve once at startup: OpenMono if installed, otherwise the mono alias.
     readonly property string fontFamily:
@@ -20,6 +22,7 @@ Item {
         occ: bar.state.occ || 0
         model: bar.state.tags || []
         fontFamily: bar.fontFamily
+        onViewRequested: (tag) => bar.viewRequested(tag)
     }
 
     Row {

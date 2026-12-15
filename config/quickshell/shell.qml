@@ -1,4 +1,6 @@
-// dwm publishes its state to dwm-bar.json; this panel only reads it.
+//@ pragma UseQApplication
+//@ pragma Env QT_QPA_PLATFORMTHEME=kde
+// dwm publishes its state to dwm-bar.json; tag clicks send "view N" to dwm.sock.
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -9,11 +11,13 @@ ShellRoot {
     id: root
 
     property var state: ({ sel: 0, occ: 0, tags: [], title: "" })
+    property int pendingTag: 0
+    readonly property string runtimeDir: Quickshell.env("XDG_RUNTIME_DIR") || "/tmp"
 
     FileView {
         id: stateFile
 
-        path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/dwm-bar.json"
+        path: root.runtimeDir + "/dwm-bar.json"
         watchChanges: true
         onFileChanged: reload()
         onTextChanged: root.applyState(text())
@@ -36,6 +40,39 @@ ShellRoot {
         }
     }
 
+    function viewTag(tag) {
+        if (!ipc.connected) {
+            root.pendingTag = tag
+            ipc.connected = true
+            return
+        }
+        ipc.write("view " + tag + "\n")
+        ipc.flush()
+    }
+
+    Socket {
+        id: ipc
+
+        path: root.runtimeDir + "/dwm.sock"
+        connected: true
+
+        onConnectionStateChanged: {
+            if (!connected || root.pendingTag === 0)
+                return
+            const tag = root.pendingTag
+            root.pendingTag = 0
+            root.viewTag(tag)
+        }
+    }
+
+    // dwm may restart; keep retrying until the socket is back.
+    Timer {
+        interval: 1000
+        repeat: true
+        running: !ipc.connected
+        onTriggered: ipc.connected = true
+    }
+
     XPanelWindow {
         anchors {
             top: true
@@ -51,6 +88,7 @@ ShellRoot {
         Bar {
             anchors.fill: parent
             state: root.state
+            onViewRequested: (tag) => root.viewTag(tag)
         }
     }
 }

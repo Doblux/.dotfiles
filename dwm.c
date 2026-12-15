@@ -31,7 +31,10 @@
 #include <string.h>
 #include <unistd.h>
 #include <sys/select.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/types.h>
+#include <sys/un.h>
 #include <sys/wait.h>
 #include <X11/cursorfont.h>
 #include <X11/keysym.h>
@@ -177,6 +180,11 @@ static void gaplessgrid(Monitor *m);
 static void grabbuttons(Client *c, int focused);
 static void grabkeys(void);
 static void incnmaster(const Arg *arg);
+static void ipcaccept(void);
+static void ipccleanup(void);
+static void ipccommand(char *line);
+static void ipcread(int slot);
+static void ipcsetup(void);
 static void keypress(XEvent *e);
 static void killclient(const Arg *arg);
 static void loadconfig(void);
@@ -262,6 +270,14 @@ static void (*handler[LASTEvent]) (XEvent *) = {
 static Atom wmatom[WMLast], netatom[NetLast];
 static int sigpipe[2] = { -1, -1 };
 static volatile sig_atomic_t sigwrite = -1;
+/* bar commands: one "view <1-9>" line per command on $XDG_RUNTIME_DIR/dwm.sock */
+#define IPC_CLIENTS 4
+#define IPC_BUFSIZE 64
+static int ipcfd = -1;
+static int ipcclient[IPC_CLIENTS] = { -1, -1, -1, -1 };
+static char ipcbuf[IPC_CLIENTS][IPC_BUFSIZE];
+static size_t ipclen[IPC_CLIENTS];
+static char ipcpath[PATH_MAX];
 static volatile sig_atomic_t restart = 0;
 static volatile sig_atomic_t running = 1;
 static Cur *cursor[CurLast];
@@ -1097,6 +1113,7 @@ cleanup(void)
 	XSync(dpy, False);
 	XSetInputFocus(dpy, PointerRoot, RevertToPointerRoot, CurrentTime);
 	XDeleteProperty(dpy, root, netatom[NetActiveWindow]);
+	ipccleanup();
 }
 
 void
@@ -1965,6 +1982,126 @@ publishstate(void)
 }
 
 void
+ipcaccept(void)
+{
+	int fd, slot;
+
+	while ((fd = accept(ipcfd, NULL, NULL)) != -1) {
+		for (slot = 0; slot < IPC_CLIENTS; slot++)
+			if (ipcclient[slot] == -1)
+				break;
+		if (slot == IPC_CLIENTS) {
+			close(fd);
+			continue;
+		}
+		fcntl(fd, F_SETFD, FD_CLOEXEC);
+		fcntl(fd, F_SETFL, O_NONBLOCK);
+		ipcclient[slot] = fd;
+		ipclen[slot] = 0;
+	}
+}
+
+void
+ipccleanup(void)
+{
+	int slot;
+
+	for (slot = 0; slot < IPC_CLIENTS; slot++) {
+		if (ipcclient[slot] == -1)
+			continue;
+		close(ipcclient[slot]);
+		ipcclient[slot] = -1;
+	}
+	if (ipcfd != -1) {
+		close(ipcfd);
+		ipcfd = -1;
+	}
+	if (ipcpath[0])
+		unlink(ipcpath);
+	ipcpath[0] = '\0';
+}
+
+void
+ipccommand(char *line)
+{
+	unsigned int n;
+	char extra;
+
+	if (sscanf(line, " view %u %c", &n, &extra) != 1 || n < 1 || n > LENGTH(tags))
+		return;
+	view(&(Arg){.ui = 1u << (n - 1)});
+}
+
+void
+ipcread(int slot)
+{
+	char *buf = ipcbuf[slot];
+	size_t i, start, *len = &ipclen[slot];
+	ssize_t n;
+
+	n = read(ipcclient[slot], buf + *len, IPC_BUFSIZE - 1 - *len);
+	if (n < 0 && (errno == EAGAIN || errno == EINTR))
+		return;
+	if (n <= 0) {
+		close(ipcclient[slot]);
+		ipcclient[slot] = -1;
+		*len = 0;
+		return;
+	}
+	*len += (size_t)n;
+	buf[*len] = '\0';
+	for (start = 0, i = 0; i < *len; i++) {
+		if (buf[i] != '\n')
+			continue;
+		buf[i] = '\0';
+		ipccommand(buf + start);
+		start = i + 1;
+	}
+	if (start > 0) {
+		*len -= start;
+		memmove(buf, buf + start, *len);
+	} else if (*len == IPC_BUFSIZE - 1)
+		*len = 0; /* drop overlong lines */
+}
+
+void
+ipcsetup(void)
+{
+	struct sockaddr_un sa;
+	const char *dir;
+
+	dir = getenv("XDG_RUNTIME_DIR");
+	if (!dir || !*dir)
+		dir = "/tmp";
+	if (snprintf(ipcpath, sizeof(ipcpath), "%s/dwm.sock", dir) >= (int)sizeof(ipcpath)) {
+		ipcpath[0] = '\0';
+		return;
+	}
+	if (strlen(ipcpath) >= sizeof(sa.sun_path)) {
+		fprintf(stderr, "dwm: ipc: socket path too long\n");
+		ipcpath[0] = '\0';
+		return;
+	}
+	memset(&sa, 0, sizeof sa);
+	sa.sun_family = AF_UNIX;
+	strcpy(sa.sun_path, ipcpath);
+	ipcfd = socket(AF_UNIX, SOCK_STREAM, 0);
+	if (ipcfd == -1) {
+		fprintf(stderr, "dwm: ipc: socket: %s\n", strerror(errno));
+		return;
+	}
+	fcntl(ipcfd, F_SETFD, FD_CLOEXEC);
+	fcntl(ipcfd, F_SETFL, O_NONBLOCK);
+	unlink(ipcpath);
+	if (bind(ipcfd, (struct sockaddr *)&sa, sizeof sa) == -1
+	|| chmod(ipcpath, 0600) == -1
+	|| listen(ipcfd, IPC_CLIENTS) == -1) {
+		fprintf(stderr, "dwm: ipc: %s: %s\n", ipcpath, strerror(errno));
+		ipccleanup();
+	}
+}
+
+void
 quit(const Arg *arg)
 {
 	restart = arg->i != 0;
@@ -2177,8 +2314,8 @@ run(void)
 	XEvent ev;
 	fd_set fds;
 	char buf[16];
+	int i, maxfd;
 	int xfd = ConnectionNumber(dpy);
-	int maxfd = xfd > sigpipe[0] ? xfd : sigpipe[0];
 
 	/* main event loop */
 	XSync(dpy, False);
@@ -2187,6 +2324,19 @@ run(void)
 			FD_ZERO(&fds);
 			FD_SET(xfd, &fds);
 			FD_SET(sigpipe[0], &fds);
+			maxfd = xfd > sigpipe[0] ? xfd : sigpipe[0];
+			if (ipcfd != -1) {
+				FD_SET(ipcfd, &fds);
+				if (ipcfd > maxfd)
+					maxfd = ipcfd;
+			}
+			for (i = 0; i < IPC_CLIENTS; i++) {
+				if (ipcclient[i] == -1)
+					continue;
+				FD_SET(ipcclient[i], &fds);
+				if (ipcclient[i] > maxfd)
+					maxfd = ipcclient[i];
+			}
 			if (select(maxfd + 1, &fds, NULL, NULL, NULL) < 0) {
 				if (errno == EINTR)
 					continue; /* re-check running/restart after a signal */
@@ -2194,6 +2344,11 @@ run(void)
 			}
 			if (FD_ISSET(sigpipe[0], &fds))
 				while (read(sigpipe[0], buf, sizeof(buf)) > 0);
+			if (ipcfd != -1 && FD_ISSET(ipcfd, &fds))
+				ipcaccept();
+			for (i = 0; i < IPC_CLIENTS; i++)
+				if (ipcclient[i] != -1 && FD_ISSET(ipcclient[i], &fds))
+					ipcread(i);
 		}
 		while (running && XPending(dpy)) {
 			XNextEvent(dpy, &ev);
@@ -2447,6 +2602,7 @@ setup(void)
 	XSelectInput(dpy, root, wa.event_mask);
 	grabkeys();
 	focus(NULL);
+	ipcsetup();
 }
 
 void

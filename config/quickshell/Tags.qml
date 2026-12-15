@@ -1,9 +1,12 @@
 // Tag chips: dim when empty, rose when occupied, accent when focused.
+// A left click asks dwm to view that tag.
 import QtQuick
 import "theme.js" as Theme
 
 Row {
     id: tags
+
+    signal viewRequested(int tag)
 
     property int sel: 0
     property int occ: 0
@@ -27,7 +30,7 @@ Row {
             width: Math.max(22, label.implicitWidth + 12)
             height: 20
             radius: 4
-            color: focused ? Theme.accent : "transparent"
+            color: focused ? Theme.accent : mouse.containsMouse ? Theme.divider : "transparent"
 
             Text {
                 id: label
@@ -39,6 +42,15 @@ Row {
                 font.family: tags.fontFamily
                 font.pixelSize: Theme.fontSize
                 font.bold: chip.focused
+            }
+
+            MouseArea {
+                id: mouse
+
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: tags.viewRequested(chip.index + 1)
             }
         }
     }

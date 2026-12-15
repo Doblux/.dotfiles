@@ -1,11 +1,11 @@
-// StatusNotifier icons: left click activates, middle click secondary action.
 import QtQuick
+import Quickshell
+import Quickshell.Widgets
 import Quickshell.Services.SystemTray
 import "theme.js" as Theme
 
 Row {
     id: tray
-
     spacing: Theme.traySpacing
 
     Repeater {
@@ -13,35 +13,49 @@ Row {
 
         delegate: Rectangle {
             id: slot
-
             required property SystemTrayItem modelData
 
             width: Theme.traySlot
             height: Theme.traySlot
             radius: 4
-            color: hover.hovered ? Theme.divider : "transparent"
+            color: mouseArea.containsMouse ? Theme.divider : "transparent"
 
-            Image {
+            QsMenuAnchor {
+                id: menuAnchor
+                menu: slot.modelData.menu
+                anchor.item: slot
+                anchor.edges: Edges.Bottom | Edges.Left
+            }
+
+            IconImage {
                 anchors.centerIn: parent
                 source: slot.modelData.icon
-                sourceSize: Qt.size(Theme.trayIconSize, Theme.trayIconSize)
                 width: Theme.trayIconSize
                 height: Theme.trayIconSize
-                smooth: true
+                asynchronous: true
             }
 
-            HoverHandler {
-                id: hover
-            }
+            MouseArea {
+                id: mouseArea
+                anchors.fill: parent
+                hoverEnabled: true
+                acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+                cursorShape: Qt.PointingHandCursor
 
-            TapHandler {
-                acceptedButtons: Qt.LeftButton
-                onTapped: slot.modelData.activate()
-            }
-
-            TapHandler {
-                acceptedButtons: Qt.MiddleButton
-                onTapped: slot.modelData.secondaryActivate()
+                onClicked: (mouse) => {
+                    const item = slot.modelData;
+                    if (mouse.button === Qt.LeftButton) {
+                        if (item.onlyMenu && item.hasMenu) {
+                            menuAnchor.open();
+                        } else {
+                            item.activate();
+                        }
+                    } else if (mouse.button === Qt.RightButton && item.hasMenu) {
+                        menuAnchor.open();
+                    } else if (mouse.button === Qt.MiddleButton) {
+                        item.secondaryActivate();
+                    }
+                }
             }
         }
     }
