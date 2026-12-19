@@ -102,6 +102,10 @@ ShellRoot {
         onTriggered: ipc.connected = true
     }
 
+    Notifications {
+        theme: root.state.theme
+    }
+
     XPanelWindow {
         anchors {
             top: true
