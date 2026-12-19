@@ -3,14 +3,14 @@
 // Palette derived from Wallpapers/wallpaper.png.
 // barHeight must match barheight in config.h (dwm reserves that strip).
 const barHeight = 30
-const background = "#140A0F"
-const divider = "#2A1A21"
-const text = "#E8D9DF"
-const muted = "#9A7280"
-const occupied = "#E67491"
-const accent = "#FB004E"
-const accentText = "#140A0F"
-const fontFamily = "OpenMono"
+const background = "#11090D"
+const divider = "#2E1722"
+const text = "#FFFFFF"
+const muted = "#FFFFFF"
+const occupied = "#FFE600"
+const accent = "#ff0000"
+const accentText = "#11090D"
+const fontFamily = "OpenMono Nerd"
 const fontFallback = "monospace"
 const fontSize = 12
 const titleSize = 13

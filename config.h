@@ -5,8 +5,8 @@ static unsigned int borderpx        = 1;        /* border pixel of windows */
 static unsigned int snap            = 32;       /* snap pixel */
 static const unsigned int barheight = 30;       /* top area reserved for the Quickshell bar */
 static const char dmenufont[]       = "monospace:size=10";
-static const char col_norm[]        = "#2A1A21";
-static const char col_sel[]         = "#FFD9E4";
+static const char col_norm[]        = "#381420";
+static const char col_sel[]         = "#FF0000";
 static const char *colors[][1]      = {
 	/*               border   */
 	[SchemeNorm] = { col_norm },

@@ -10,5 +10,5 @@ borderpx = 1
 snap = 32
 
 [colors]
-norm = "#2A1A21"
-sel = "#FFD9E4"
+norm = "#381420"
+sel = "#FF0000"
