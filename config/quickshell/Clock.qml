@@ -6,7 +6,8 @@ import "theme.js" as Theme
 Item {
     id: clock
 
-    property string fontFamily: Theme.fontFamily
+    property var theme: Theme
+    property string fontFamily: theme.fontFamily
 
     implicitWidth: label.implicitWidth
     implicitHeight: label.implicitHeight
@@ -21,9 +22,9 @@ Item {
 
         anchors.centerIn: parent
         text: Qt.formatTime(sysClock.date, "HH:mm")
-        color: Theme.text
+        color: clock.theme.text
         font.family: clock.fontFamily
-        font.pixelSize: Theme.fontSize
+        font.pixelSize: clock.theme.fontSize
         font.bold: true
     }
 }

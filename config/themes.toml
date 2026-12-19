@@ -1,14 +1,30 @@
-# dwm theme — one setting per line.
+# Shared theme for dwm borders and the Quickshell bar.
 #
-# Loaded at startup by loadtheme(). This build has no Xft text; the bar is
-# drawn by Quickshell, which owns its own palette in config/quickshell/theme.js.
-# The colors below are window borders only. If this file is missing, empty or
-# invalid, the built-in values in config.h apply.
+# Loaded at startup by loadtheme(). If this file is missing, empty or has
+# invalid entries, the built-in fallback values in config.h apply.
+# Quickshell receives these tokens through dwm-bar.json; theme.js is only
+# the initial fallback until the first state file arrives.
+# Colors are validated by X11 (XAllocNamedColor), so use #RRGGBB or X11 names
+# (not #AARRGGBB or rgba()).
 
 [theme]
 borderpx = 1
 snap = 32
+barheight = 24
 
 [colors]
 norm = "#381420"
 sel = "#FF0000"
+background = "#11090D"
+divider = "#2E1722"
+text = "#FFFFFF"
+muted = "#FFFFFF"
+occupied = "#FFE600"
+accent = "#FF0000"
+accentText = "#11090D"
+
+[font]
+fontFamily = "OpenMono Nerd"
+fontFallback = "monospace"
+fontSize = 12
+titleSize = 13

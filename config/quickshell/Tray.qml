@@ -6,6 +6,9 @@ import "theme.js" as Theme
 
 Row {
     id: tray
+
+    property var theme: Theme
+
     spacing: Theme.traySpacing
 
     Repeater {
@@ -18,7 +21,7 @@ Row {
             width: Theme.traySlot
             height: Theme.traySlot
             radius: 4
-            color: mouseArea.containsMouse ? Theme.divider : "transparent"
+            color: mouseArea.containsMouse ? tray.theme.divider : "transparent"
 
             QsMenuAnchor {
                 id: menuAnchor

@@ -789,15 +789,67 @@ validcolor(const char *name)
 }
 
 static void
+loadthemestr(const TomlDoc *doc, const char *section, const char *key,
+             const char *path, const char **dst, char *buf, size_t bufsz,
+             int iscolor, int *applied)
+{
+	const TomlValue *v;
+	size_t len;
+
+	if (!(v = toml_get(doc, section, key)))
+		return;
+	if (v->type != TOML_STRING || !v->s[0]) {
+		fprintf(stderr, "dwm: %s: %s.%s: invalid %s, keeping default\n",
+		        path, section, key, iscolor ? "color" : "value");
+		return;
+	}
+	len = strlen(v->s);
+	if (len >= bufsz || (iscolor && !validcolor(v->s))) {
+		fprintf(stderr, "dwm: %s: %s.%s: invalid %s, keeping default\n",
+		        path, section, key, iscolor ? "color" : "value");
+		return;
+	}
+	memcpy(buf, v->s, len + 1);
+	*dst = buf;
+	(*applied)++;
+}
+
+static long
+loadthemeint(const TomlDoc *doc, const char *section, const char *key,
+             const char *path, long min, long max, long fallback, int *applied)
+{
+	const TomlValue *v;
+
+	if (!(v = toml_get(doc, section, key)))
+		return fallback;
+	if (v->type != TOML_INT || v->i < min || v->i > max) {
+		fprintf(stderr, "dwm: %s: %s.%s: invalid value, keeping %ld\n",
+		        path, section, key, fallback);
+		return fallback;
+	}
+	(*applied)++;
+	return v->i;
+}
+
+static void
 loadtheme(void)
 {
-	static const char *const themekeys[] = { "borderpx", "snap" };
-	static const char *const colorkeys[] = { "norm", "sel" };
-	static const char *const sections[] = { "theme", "colors" };
+	static const char *const themekeys[] = { "borderpx", "snap", "barheight" };
+	static const char *const colorkeys[] = {
+		"norm", "sel", "background", "divider", "text", "muted",
+		"occupied", "accent", "accentText"
+	};
+	static const char *const fontkeys[] = {
+		"fontFamily", "fontFallback", "fontSize", "titleSize"
+	};
+	static const char *const sections[] = { "theme", "colors", "font" };
 	static char normcolor[TOML_MAX_STR], selcolor[TOML_MAX_STR];
+	static char background_buf[128], divider_buf[128], text_buf[128];
+	static char muted_buf[128], occupied_buf[128], accent_buf[128];
+	static char accent_text_buf[128];
+	static char font_family_buf[128], font_fallback_buf[128];
 	char path[PATH_MAX];
 	TomlDoc *doc;
-	const TomlValue *v;
 	int applied = 0;
 
 	if (!configpath(path, sizeof(path), "themes.toml")) {
@@ -818,43 +870,40 @@ loadtheme(void)
 	warnunknownsections(doc, sections, LENGTH(sections), path);
 	warnunknown(doc, "theme", -1, themekeys, LENGTH(themekeys), path);
 	warnunknown(doc, "colors", -1, colorkeys, LENGTH(colorkeys), path);
+	warnunknown(doc, "font", -1, fontkeys, LENGTH(fontkeys), path);
 
-	if ((v = toml_get(doc, "theme", "borderpx"))) {
-		if (v->type == TOML_INT && v->i >= 0 && v->i <= 64) {
-			borderpx = (unsigned int)v->i;
-			applied++;
-		} else {
-			fprintf(stderr, "dwm: %s: theme.borderpx: invalid value, keeping %u\n",
-			        path, borderpx);
-		}
-	}
-	if ((v = toml_get(doc, "theme", "snap"))) {
-		if (v->type == TOML_INT && v->i >= 0 && v->i <= 1000) {
-			snap = (unsigned int)v->i;
-			applied++;
-		} else {
-			fprintf(stderr, "dwm: %s: theme.snap: invalid value, keeping %u\n",
-			        path, snap);
-		}
-	}
-	if ((v = toml_get(doc, "colors", "norm"))) {
-		if (v->type == TOML_STRING && validcolor(v->s)) {
-			snprintf(normcolor, sizeof(normcolor), "%s", v->s);
-			colors[SchemeNorm][0] = normcolor;
-			applied++;
-		} else {
-			fprintf(stderr, "dwm: %s: colors.norm: invalid color, keeping default\n", path);
-		}
-	}
-	if ((v = toml_get(doc, "colors", "sel"))) {
-		if (v->type == TOML_STRING && validcolor(v->s)) {
-			snprintf(selcolor, sizeof(selcolor), "%s", v->s);
-			colors[SchemeSel][0] = selcolor;
-			applied++;
-		} else {
-			fprintf(stderr, "dwm: %s: colors.sel: invalid color, keeping default\n", path);
-		}
-	}
+	borderpx = (unsigned int)loadthemeint(doc, "theme", "borderpx", path,
+	                                      0, 64, borderpx, &applied);
+	snap = (unsigned int)loadthemeint(doc, "theme", "snap", path,
+	                                  0, 1000, snap, &applied);
+	barheight = (unsigned int)loadthemeint(doc, "theme", "barheight", path,
+	                                       0, 1000, barheight, &applied);
+	loadthemestr(doc, "colors", "norm", path, &colors[SchemeNorm][0], normcolor,
+	             sizeof normcolor, 1, &applied);
+	loadthemestr(doc, "colors", "sel", path, &colors[SchemeSel][0], selcolor,
+	             sizeof selcolor, 1, &applied);
+	loadthemestr(doc, "colors", "background", path, &theme_background, background_buf,
+	             sizeof background_buf, 1, &applied);
+	loadthemestr(doc, "colors", "divider", path, &theme_divider, divider_buf,
+	             sizeof divider_buf, 1, &applied);
+	loadthemestr(doc, "colors", "text", path, &theme_text, text_buf,
+	             sizeof text_buf, 1, &applied);
+	loadthemestr(doc, "colors", "muted", path, &theme_muted, muted_buf,
+	             sizeof muted_buf, 1, &applied);
+	loadthemestr(doc, "colors", "occupied", path, &theme_occupied, occupied_buf,
+	             sizeof occupied_buf, 1, &applied);
+	loadthemestr(doc, "colors", "accent", path, &theme_accent, accent_buf,
+	             sizeof accent_buf, 1, &applied);
+	loadthemestr(doc, "colors", "accentText", path, &theme_accent_text, accent_text_buf,
+	             sizeof accent_text_buf, 1, &applied);
+	loadthemestr(doc, "font", "fontFamily", path, &theme_font_family, font_family_buf,
+	             sizeof font_family_buf, 0, &applied);
+	loadthemestr(doc, "font", "fontFallback", path, &theme_font_fallback, font_fallback_buf,
+	             sizeof font_fallback_buf, 0, &applied);
+	theme_font_size = (int)loadthemeint(doc, "font", "fontSize", path,
+	                                    1, 256, theme_font_size, &applied);
+	theme_title_size = (int)loadthemeint(doc, "font", "titleSize", path,
+	                                     1, 256, theme_title_size, &applied);
 	if (applied == 0)
 		fprintf(stderr, "dwm: %s: no valid theme entries, using built-in theme\n", path);
 	else
@@ -1914,13 +1963,59 @@ propertynotify(XEvent *e)
 	}
 }
 
+static int
+jsonappend(char *buf, size_t size, int n, const char *fmt, ...)
+{
+	va_list ap;
+	int len;
+
+	if (n < 0 || (size_t)n >= size)
+		return -1;
+	va_start(ap, fmt);
+	len = vsnprintf(buf + n, size - (size_t)n, fmt, ap);
+	va_end(ap);
+	if (len < 0 || (size_t)len >= size - (size_t)n)
+		return -1;
+	return n + len;
+}
+
+static int
+jsonescape(char *buf, size_t size, int n, const char *s)
+{
+	if (n < 0 || (size_t)n >= size)
+		return -1;
+	for (; *s; s++) {
+		unsigned char ch = (unsigned char)*s;
+		size_t need = (ch == '"' || ch == '\\') ? 2 : 1;
+
+		if (size - (size_t)n <= need)
+			return -1;
+		if (ch == '"' || ch == '\\') {
+			buf[n++] = '\\';
+			buf[n++] = (char)ch;
+		} else {
+			buf[n++] = (ch < 0x20) ? ' ' : (char)ch;
+		}
+	}
+	buf[n] = '\0';
+	return n;
+}
+
+static int
+jsonstr(char *buf, size_t size, int n, const char *s)
+{
+	n = jsonappend(buf, size, n, "\"");
+	n = jsonescape(buf, size, n, s);
+	return jsonappend(buf, size, n, "\"");
+}
+
 void
 publishstate(void)
 {
-	char json[1024], path[PATH_MAX], tmp[PATH_MAX + 16];
+	char json[4096], path[PATH_MAX], tmp[PATH_MAX + 16];
 	static char last[sizeof json];
 	Client *c;
-	const char *dir, *s;
+	const char *dir;
 	unsigned int i, occ = 0;
 	ssize_t w;
 	size_t off, total;
@@ -1936,25 +2031,38 @@ publishstate(void)
 
 	for (c = selmon->clients; c; c = c->next)
 		occ |= c->tags;
-	n = snprintf(json, sizeof(json), "{\"sel\":%u,\"occ\":%u,\"tags\":[",
+	n = jsonappend(json, sizeof(json), 0, "{\"sel\":%u,\"occ\":%u,\"tags\":[",
 		selmon->tagset[selmon->seltags], occ);
-	for (i = 0; i < LENGTH(tags); i++)
-		n += snprintf(json + n, sizeof(json) - (size_t)n, "%s\"%s\"", i ? "," : "", tags[i]);
-	n += snprintf(json + n, sizeof(json) - (size_t)n, "],\"title\":\"");
-	for (s = selmon->sel ? selmon->sel->name : ""; *s; s++) {
-		unsigned char ch = (unsigned char)*s;
-
-		if ((size_t)n + 4 >= sizeof(json))
-			break;
-		if (ch == '"' || ch == '\\')
-			json[n++] = '\\';
-		else if (ch < 0x20)
-			ch = ' ';
-		json[n++] = (char)ch;
+	for (i = 0; i < LENGTH(tags); i++) {
+		if (i)
+			n = jsonappend(json, sizeof(json), n, ",");
+		n = jsonstr(json, sizeof(json), n, tags[i]);
 	}
-	json[n++] = '"';
-	json[n++] = '}';
-	json[n] = '\0';
+	n = jsonappend(json, sizeof(json), n, "],\"title\":");
+	n = jsonstr(json, sizeof(json), n, selmon->sel ? selmon->sel->name : "");
+	n = jsonappend(json, sizeof(json), n, ",\"theme\":{\"background\":");
+	n = jsonstr(json, sizeof(json), n, theme_background);
+	n = jsonappend(json, sizeof(json), n, ",\"divider\":");
+	n = jsonstr(json, sizeof(json), n, theme_divider);
+	n = jsonappend(json, sizeof(json), n, ",\"text\":");
+	n = jsonstr(json, sizeof(json), n, theme_text);
+	n = jsonappend(json, sizeof(json), n, ",\"muted\":");
+	n = jsonstr(json, sizeof(json), n, theme_muted);
+	n = jsonappend(json, sizeof(json), n, ",\"occupied\":");
+	n = jsonstr(json, sizeof(json), n, theme_occupied);
+	n = jsonappend(json, sizeof(json), n, ",\"accent\":");
+	n = jsonstr(json, sizeof(json), n, theme_accent);
+	n = jsonappend(json, sizeof(json), n, ",\"accentText\":");
+	n = jsonstr(json, sizeof(json), n, theme_accent_text);
+	n = jsonappend(json, sizeof(json), n, ",\"fontFamily\":");
+	n = jsonstr(json, sizeof(json), n, theme_font_family);
+	n = jsonappend(json, sizeof(json), n, ",\"fontFallback\":");
+	n = jsonstr(json, sizeof(json), n, theme_font_fallback);
+	n = jsonappend(json, sizeof(json), n,
+		",\"fontSize\":%d,\"titleSize\":%d,\"barHeight\":%u}}",
+		theme_font_size, theme_title_size, barheight);
+	if (n < 0)
+		return;
 	if (strcmp(json, last) == 0)
 		return;
 
@@ -2522,6 +2630,7 @@ setlayout(const Arg *arg)
 void
 setup(void)
 {
+	Monitor *m;
 	size_t i;
 	XSetWindowAttributes wa;
 	Atom utf8string;
@@ -2577,6 +2686,9 @@ setup(void)
 	cursor[CurMove] = drw_cur_create(drw, XC_fleur);
 	/* load TOML configuration, falling back to config.h */
 	loadconfig();
+	/* themes.toml may override the reserved bar height */
+	for (m = mons; m; m = m->next)
+		updatebarpos(m);
 	/* init appearance */
 	scheme = ecalloc(LENGTH(colors), sizeof(Clr *));
 	for (i = 0; i < LENGTH(colors); i++)
@@ -2667,9 +2779,6 @@ spawn(const Arg *arg)
 {
 	struct sigaction sa;
 	pid_t pid;
-
-	if (arg->v == dmenucmd)
-		snprintf(dmenumon, sizeof(dmenumon), "%d", selmon->num);
 
 	if ((pid = fork()) == -1) {
 		fprintf(stderr, "dwm: fork failed: %s\n", strerror(errno));

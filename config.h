@@ -3,8 +3,7 @@
 /* appearance (runtime values, may be overridden by themes.toml) */
 static unsigned int borderpx        = 1;        /* border pixel of windows */
 static unsigned int snap            = 32;       /* snap pixel */
-static const unsigned int barheight = 30;       /* top area reserved for the Quickshell bar */
-static const char dmenufont[]       = "monospace:size=10";
+static unsigned int barheight       = 30;       /* fallback bar height; themes.toml may override */
 static const char col_norm[]        = "#381420";
 static const char col_sel[]         = "#FF0000";
 static const char *colors[][1]      = {
@@ -12,6 +11,19 @@ static const char *colors[][1]      = {
 	[SchemeNorm] = { col_norm },
 	[SchemeSel]  = { col_sel  },
 };
+
+/* Quickshell bar theme fallbacks (themes.toml overrides at runtime) */
+static const char *theme_background    = "#11090D";
+static const char *theme_divider       = "#2E1722";
+static const char *theme_text          = "#FFFFFF";
+static const char *theme_muted         = "#FFFFFF";
+static const char *theme_occupied      = "#FFE600";
+static const char *theme_accent        = "#FF0000";
+static const char *theme_accent_text   = "#11090D";
+static const char *theme_font_family   = "OpenMono Nerd";
+static const char *theme_font_fallback = "monospace";
+static int theme_font_size             = 12;
+static int theme_title_size            = 13;
 
 /* tagging */
 static const char *tags[] = { "1", "2", "3", "4", "5", "6", "7", "8", "9" };
@@ -50,8 +62,6 @@ static const char configdir[] = "/Documentos/GitHub/.dotfiles/config";
 #define MODKEY Mod4Mask
 
 /* commands */
-static char dmenumon[8]; /* component of dmenucmd, manipulated in spawn() */
-static const char *dmenucmd[] = { "rofi", "-show", "drun", NULL };
 static const char *termcmd[]  = { "kitty", NULL };
 
 /*

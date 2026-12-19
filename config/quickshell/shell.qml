@@ -10,7 +10,7 @@ import "theme.js" as Theme
 ShellRoot {
     id: root
 
-    property var state: ({ sel: 0, occ: 0, tags: [], title: "" })
+    property var state: ({ sel: 0, occ: 0, tags: [], title: "", theme: Theme })
     property int pendingTag: 0
     readonly property string runtimeDir: Quickshell.env("XDG_RUNTIME_DIR") || "/tmp"
 
@@ -23,6 +23,34 @@ ShellRoot {
         onTextChanged: root.applyState(text())
     }
 
+    function strOr(value, fallback) {
+        return typeof value === "string" && value.length > 0 ? value : fallback
+    }
+
+    function intOr(value, min, max, fallback) {
+        return typeof value === "number" && Number.isFinite(value)
+                && value >= min && value <= max ? value : fallback
+    }
+
+    function mergeTheme(raw) {
+        if (!raw || typeof raw !== "object")
+            return Theme
+        return ({
+            background: root.strOr(raw.background, Theme.background),
+            divider: root.strOr(raw.divider, Theme.divider),
+            text: root.strOr(raw.text, Theme.text),
+            muted: root.strOr(raw.muted, Theme.muted),
+            occupied: root.strOr(raw.occupied, Theme.occupied),
+            accent: root.strOr(raw.accent, Theme.accent),
+            accentText: root.strOr(raw.accentText, Theme.accentText),
+            fontFamily: root.strOr(raw.fontFamily, Theme.fontFamily),
+            fontFallback: root.strOr(raw.fontFallback, Theme.fontFallback),
+            fontSize: root.intOr(raw.fontSize, 1, 256, Theme.fontSize),
+            titleSize: root.intOr(raw.titleSize, 1, 256, Theme.titleSize),
+            barHeight: root.intOr(raw.barHeight, 0, 1000, Theme.barHeight)
+        })
+    }
+
     function applyState(raw) {
         try {
             const parsed = JSON.parse(raw)
@@ -33,7 +61,8 @@ ShellRoot {
                 sel: parsed.sel,
                 occ: parsed.occ,
                 tags: parsed.tags,
-                title: typeof parsed.title === "string" ? parsed.title : ""
+                title: typeof parsed.title === "string" ? parsed.title : "",
+                theme: root.mergeTheme(parsed.theme)
             }
         } catch (e) {
             // dwm may be between rename() and the next read; keep the last state.
@@ -79,8 +108,8 @@ ShellRoot {
             left: true
             right: true
         }
-        implicitHeight: Theme.barHeight
-        color: Theme.background
+        implicitHeight: root.state.theme.barHeight
+        color: root.state.theme.background
         aboveWindows: true
         focusable: false
         exclusionMode: ExclusionMode.Ignore
