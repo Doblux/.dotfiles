@@ -1,4 +1,4 @@
-// Three-zone layout: tags, centered title, tray + clock.
+// Three-zone layout: tags, centered title, media + audio + clipboard + tray + clock.
 import QtQuick
 import "theme.js" as Theme
 
@@ -6,8 +6,11 @@ Item {
     id: bar
 
     signal viewRequested(int tag)
+    signal popupToggleRequested(string name)
+    signal popupCloseRequested()
 
     property var state: ({})
+    property string activePopup: ""
     readonly property var theme: bar.state.theme || Theme
     readonly property string preferredFont: theme.fontFamily
     readonly property string fallbackFont: theme.fontFallback
@@ -36,6 +39,33 @@ Item {
         anchors.rightMargin: 12
         anchors.verticalCenter: parent.verticalCenter
         spacing: 10
+
+        Media {
+            anchors.verticalCenter: parent.verticalCenter
+            theme: bar.theme
+            fontFamily: bar.fontFamily
+            open: bar.activePopup === "media"
+            onToggleRequested: bar.popupToggleRequested("media")
+            onCloseRequested: bar.popupCloseRequested()
+        }
+
+        Audio {
+            anchors.verticalCenter: parent.verticalCenter
+            theme: bar.theme
+            fontFamily: bar.fontFamily
+            open: bar.activePopup === "audio"
+            onToggleRequested: bar.popupToggleRequested("audio")
+            onCloseRequested: bar.popupCloseRequested()
+        }
+
+        Clipboard {
+            anchors.verticalCenter: parent.verticalCenter
+            theme: bar.theme
+            fontFamily: bar.fontFamily
+            open: bar.activePopup === "clipboard"
+            onToggleRequested: bar.popupToggleRequested("clipboard")
+            onCloseRequested: bar.popupCloseRequested()
+        }
 
         Tray {
             theme: bar.theme

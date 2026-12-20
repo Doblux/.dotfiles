@@ -12,6 +12,7 @@ ShellRoot {
 
     property var state: ({ sel: 0, occ: 0, tags: [], title: "", theme: Theme })
     property int pendingTag: 0
+    property string activePopup: ""
     readonly property string runtimeDir: Quickshell.env("XDG_RUNTIME_DIR") || "/tmp"
 
     FileView {
@@ -121,7 +122,12 @@ ShellRoot {
         Bar {
             anchors.fill: parent
             state: root.state
+            activePopup: root.activePopup
             onViewRequested: (tag) => root.viewTag(tag)
+            onPopupToggleRequested: (name) => {
+                root.activePopup = root.activePopup === name ? "" : name
+            }
+            onPopupCloseRequested: root.activePopup = ""
         }
     }
 }
