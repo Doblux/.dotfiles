@@ -1,0 +1,52 @@
+/* Source of truth: config/themes.toml
+ * Named color overrides only — avoids aggressive widget selectors that break libadwaita.
+ */
+
+@define-color accent_color #FF0000;
+@define-color accent_bg_color #FF0000;
+@define-color accent_fg_color #11090D;
+
+@define-color window_bg_color #11090D;
+@define-color window_fg_color #FFFFFF;
+
+@define-color view_bg_color #11090D;
+@define-color view_fg_color #FFFFFF;
+
+@define-color headerbar_bg_color #11090D;
+@define-color headerbar_fg_color #FFFFFF;
+@define-color headerbar_border_color #2E1722;
+@define-color headerbar_backdrop_color #11090D;
+
+@define-color sidebar_bg_color #11090D;
+@define-color sidebar_fg_color #FFFFFF;
+@define-color sidebar_backdrop_color #11090D;
+@define-color sidebar_border_color #2E1722;
+
+@define-color card_bg_color #11090D;
+@define-color card_fg_color #FFFFFF;
+
+@define-color dialog_bg_color #11090D;
+@define-color dialog_fg_color #FFFFFF;
+
+@define-color popover_bg_color #11090D;
+@define-color popover_fg_color #FFFFFF;
+
+@define-color warning_color #FFE600;
+@define-color warning_bg_color #FFE600;
+@define-color warning_fg_color #11090D;
+
+@define-color error_color #FF0000;
+@define-color error_bg_color #FF0000;
+@define-color error_fg_color #11090D;
+
+@define-color borders #2E1722;
+@define-color shade_color alpha(#11090D, 0.5);
+
+/* Plain GTK 4 (non-libadwaita) aliases */
+@define-color theme_bg_color #11090D;
+@define-color theme_base_color #11090D;
+@define-color theme_fg_color #FFFFFF;
+@define-color theme_text_color #FFFFFF;
+@define-color theme_selected_bg_color #FF0000;
+@define-color theme_selected_fg_color #11090D;
+@define-color unfocused_borders #381420;

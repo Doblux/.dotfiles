@@ -1,0 +1,16 @@
+configuration {
+    modes: "drun,run";
+    show-icons: true;
+    drun-display-format: "{name}";
+
+    kb-row-down: "Down,Ctrl+j,Ctrl+n";
+    kb-row-up: "Up,Ctrl+k,Ctrl+p";
+    kb-accept-entry: "Return,KP_Enter";
+    kb-remove-to-eol: "Ctrl+Delete";
+    kb-cancel: "Escape,Control+g,Control+bracketleft,MouseSecondary";
+
+    display-drun: ">";
+    display-run: ">";
+}
+
+@theme "theme.rasi"
