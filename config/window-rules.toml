@@ -14,5 +14,11 @@
 
 rules = [
   { class = "Gimp", floating = 1 }, # Gimp: floating
-  { class = "firefox", tags = ["9"] }, # Firefox: tag 9
+  { class = "dolphin", floating = 1 },
+  { class = "firefox", tags = ["1"] }, # Firefox: tag 1
+  { class = "librewolf", tags = ["1"] },
+  { class = "Brave-origin", tags = ["1"] },
+  { class = "KeePassXC", tags = ["7"] },
+  { class = "com.discordapp.Discord", tags = ["9"] },
+  { class = "Spotify", tags = ["8"] },
 ]
